@@ -552,12 +552,36 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <ContextSwitcher staffUser={staffUser} />
               <button
                 type="button"
+                title="Ma boutique"
+                onClick={() => setActiveModule('maboutique' as ModuleId)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:bg-[#FEF2F2] hover:text-[#DC2626] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <StoreIcon className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title="Messagerie"
+                onClick={() => setActiveModule('messenger' as ModuleId)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:bg-[#FEF2F2] hover:text-[#DC2626] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <MessageSquare className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title="Paramètres"
+                onClick={() => setActiveModule('parametres' as ModuleId)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:bg-[#FEF2F2] hover:text-[#DC2626] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
                 onClick={handleLogout}
                 aria-label="Déconnexion"
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-500 transition-all hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-              <LogOut className="h-4 w-4" />
-            </button>
+                <LogOut className="h-4 w-4" />
+              </button>
             <div
               title={staffUser.name}
               className={`flex h-9 w-9 items-center justify-center rounded-full font-display text-xs font-bold ${isSuperadmin ? 'bg-gradient-to-br from-[#6D28D9] to-[#7C3AED] text-white shadow-[0_4px_12px_rgba(109,40,217,0.35)]' : 'bg-gradient-to-br from-[#3B66F5] to-[#2563EB] text-white shadow-[0_4px_12px_rgba(59,101,245,0.35)]'}`}
