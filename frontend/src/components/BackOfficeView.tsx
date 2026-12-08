@@ -766,6 +766,15 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               />
             )}
 
+            {activeModule === 'catalogue' && (
+              <CatalogueOverviewSection
+                snapshot={snapshot}
+                products={products}
+                categories={categories}
+                onSelectModule={(module) => setActiveModule(module as ModuleId)}
+              />
+            )}
+
             {activeModule === 'messenger' && (
               <MessengerView staffUser={staffUser} />
             )}
@@ -3493,3 +3502,65 @@ const AuditSection: React.FC<{ logs: AuditLog[] }> = ({ logs }) => (
     </div>
   </div>
 );
+
+const CatalogueOverviewSection: React.FC<{
+  snapshot: CatalogSnapshot | null;
+  products: Product[];
+  categories: Category[];
+  onSelectModule: (m: ModuleId) => void;
+}> = ({ snapshot, products, categories, onSelectModule }) => {
+  const totalProducts = products.length;
+  const totalCategories = categories.length;
+  const totalVariants = (snapshot?.variants ?? []).length;
+  const lowStock = (snapshot?.stock ?? []).filter((s) => s.available <= 5).length;
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#0A2540] dark:text-white">Catalogue &amp; Produit</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          Gestion centralisée de vos catégories, attributs, unités, gammes et produits.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="tb-dash-card p-4">
+          <div className="text-slate-500 text-[10px] font-semibold uppercase">Produits</div>
+          <div className="text-2xl font-bold text-[#0A2540] dark:text-white">{totalProducts}</div>
+        </div>
+        <div className="tb-dash-card p-4">
+          <div className="text-slate-500 text-[10px] font-semibold uppercase">Catégories</div>
+          <div className="text-2xl font-bold text-[#0A2540] dark:text-white">{totalCategories}</div>
+        </div>
+        <div className="tb-dash-card p-4">
+          <div className="text-slate-500 text-[10px] font-semibold uppercase">Variantes</div>
+          <div className="text-2xl font-bold text-[#0A2540] dark:text-white">{totalVariants}</div>
+        </div>
+        <div className="tb-dash-card p-4 border-l-4 border-amber-500">
+          <div className="text-slate-500 text-[10px] font-semibold uppercase">Stock faible (≤5)</div>
+          <div className="text-2xl font-bold text-[#92400E] dark:text-amber-400">{lowStock}</div>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        {[
+          { id: 'categories', label: 'Catégories', icon: FolderTree },
+          { id: 'attributes', label: 'Attributs', icon: Layers },
+          { id: 'units', label: 'Unités', icon: Ruler },
+          { id: 'ranges', label: 'Gammes', icon: Layers },
+          { id: 'products', label: 'Produits &amp; Variantes', icon: Box },
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectModule(item.id as ModuleId)}
+              className="tb-dash-card p-3 flex items-center gap-3 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <Icon className="h-4 w-4 text-[#0A2540] dark:text-white" />
+              <span className="text-sm font-medium text-[#0A2540] dark:text-white">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
