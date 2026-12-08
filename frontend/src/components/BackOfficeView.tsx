@@ -353,7 +353,6 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
           { id: 'avoirs', label: 'Avoirs', icon: Trash2 },
         ],
       });
-      items.push({ id: 'maboutique', label: 'Ma boutique', icon: StoreIcon });
       items.push({ id: 'abonnement', label: 'Mon abonnement', icon: CreditCard });
     }
     if (staffUser.role === 'SUPERADMIN') {
@@ -361,10 +360,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'subscriptions', label: 'Abonnements (Superadmin)', icon: Layers, isSuperadmin: true });
     }
 
-    // ---- Groupe Profil (tous) ----
-    if (staffUser.role === 'ADMIN' || staffUser.role === 'SUPERADMIN') {
-      items.push({ id: 'messenger', label: 'Messagerie', icon: MessageSquare });
-    }
+    // ---- Groupe Stock / Ventes / Clients / Équipe ----
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'stock.view')) {
       items.push({ id: 'stock', label: 'Stocks & Mouvements', icon: Boxes });
     }
