@@ -291,7 +291,6 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     if (!staffUser) return [];
     const items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; isSuperadmin?: boolean }[] = [
       { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3 },
-      { id: 'parametres', label: 'Paramètres', icon: Settings },
     ];
 
     if (staffUser.role === 'ADMIN' || staffUser.role === 'SUPERADMIN') {
@@ -311,7 +310,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'attributes', label: 'Attributs', icon: Layers });
       items.push({ id: 'units', label: 'Unités', icon: Ruler });
       items.push({ id: 'ranges', label: 'Gammes', icon: Layers });
-      items.push({ id: 'settings', label: 'Paramètres catalogue', icon: Settings });
+      items.push({ id: 'parametres', label: 'Paramètres', icon: Settings });
       items.push({ id: 'import_export', label: 'Import / Export', icon: Upload });
       items.push({ id: 'sales_channels', label: 'Canaux de vente', icon: ShoppingBag });
       items.push({ id: 'products', label: 'Produits & Variantes', icon: Package });
