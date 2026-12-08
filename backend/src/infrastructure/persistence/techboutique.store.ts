@@ -2013,7 +2013,15 @@ this.posSessions = loaded.posSessions;
   }
 
   getPublicSnapshot(): CatalogSnapshot {
-    const activeStores = this.listPublicStores();
+    const now = new Date();
+    const allPublicStores = this.listPublicStores();
+    const activeStores = allPublicStores.map((s) => {
+      const sub = this.subscriptions.find((x) => x.storeId === s.id);
+      const expired = sub
+        ? sub.status === 'past_due' || sub.status === 'suspended' || new Date(sub.renewalDate) < now
+        : false;
+      return { ...s, subscriptionExpired: expired } as Store;
+    });
     const activeStoreIds = new Set(activeStores.map((s) => s.id));
     const activeCategories = this.categories.filter((c) => c.status === 'active');
     const activeCatIds = new Set(activeCategories.map((c) => c.id));

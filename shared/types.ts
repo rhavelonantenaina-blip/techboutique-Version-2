@@ -531,6 +531,8 @@ export interface Store {
   lifecycle?: 'BROUILLON' | 'EN_CONFIGURATION' | 'ACTIVE' | 'SUSPENDUE' | 'ARCHIVEE';
   archivedAt?: string;
   createdAt: string;
+  /** Marqué true quand l'abonnement de la boutique est expiré/suspendu (masquée côté client). */
+  subscriptionExpired?: boolean;
 }
 
 export interface Category {

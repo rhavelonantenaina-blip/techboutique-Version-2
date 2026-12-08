@@ -183,7 +183,15 @@ export default function App() {
         () => apiRequest<CatalogSnapshot>('/public/snapshot'),
         forceRefresh,
       );
-      setSnapshot(loaded);
+      const expiredStoreIds = new Set(loaded.stores.filter((s) => s.subscriptionExpired).map((s) => s.id));
+      const keptProductIds = new Set(loaded.products.filter((p) => !expiredStoreIds.has(p.storeId)).map((p) => p.id));
+      const filtered = {
+        ...loaded,
+        stores: loaded.stores.filter((s) => !s.subscriptionExpired),
+        products: loaded.products.filter((p) => !expiredStoreIds.has(p.storeId)),
+        offers: (loaded.offers ?? []).filter((o) => keptProductIds.has(o.productId) && !expiredStoreIds.has(o.storeId)),
+      };
+      setSnapshot(filtered);
       setSyncError(null);
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Erreur de synchronisation du catalogue.');
