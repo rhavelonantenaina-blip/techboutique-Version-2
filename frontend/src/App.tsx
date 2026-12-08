@@ -461,10 +461,9 @@ export default function App() {
 
   return (
     <div
+      key={route.view}
       className={
-        isMarketplaceHome
-          ? 'tb-home-canvas relative isolate flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'
-          : 'relative isolate flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'
+        `tb-page-enter ${isMarketplaceHome ? 'tb-home-canvas relative isolate flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200' : 'relative isolate flex min-h-screen flex-col text-[#0A2540] dark:text-slate-100 transition-colors duration-200'}`
       }
     >
       <AnimatedBackground />

@@ -2031,7 +2031,7 @@ const ProductCard: React.FC<{
           : null;
 
   return (
-    <article className="tb-studio-card group flex flex-col overflow-hidden">
+    <article className="tb-product-card group flex flex-col overflow-hidden">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] dark:bg-slate-800/80">
         <button type="button" onClick={onOpenProduct} className="h-full w-full text-left">
           <img
