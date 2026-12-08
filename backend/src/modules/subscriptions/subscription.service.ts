@@ -98,4 +98,16 @@ export class SubscriptionService {
   catalog() {
     return { plans: SUBSCRIPTION_PLAN_CATALOG };
   }
+
+  me(req: AuthenticatedRequest): SubscriptionRecord | undefined {
+    return this.storeRepository.getSubscriptionForStaff(req.staffUser!);
+  }
+
+  upgrade(
+    req: AuthenticatedRequest,
+    plan: SubscriptionPlan,
+    cycle: 'monthly' | 'annual',
+  ): { ok: true; subscription: SubscriptionRecord } | { ok: false; error: string } {
+    return this.storeRepository.upgradeSubscription(req.staffUser!, plan, cycle);
+  }
 }

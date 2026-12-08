@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://techboutique-version-2-9rci.vercel.app/sitemap.xml

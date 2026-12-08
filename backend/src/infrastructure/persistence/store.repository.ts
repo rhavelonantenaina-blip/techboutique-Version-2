@@ -121,6 +121,18 @@ export class StoreRepository {
     return dbStore.upsertSubscription(actor, input);
   }
 
+  getSubscriptionForStaff(actor: Parameters<typeof dbStore.getSubscriptionForStaff>[0]) {
+    return dbStore.getSubscriptionForStaff(actor);
+  }
+
+  upgradeSubscription(
+    actor: Parameters<typeof dbStore.upgradeSubscription>[0],
+    plan: Parameters<typeof dbStore.upgradeSubscription>[1],
+    cycle: Parameters<typeof dbStore.upgradeSubscription>[2],
+  ) {
+    return dbStore.upgradeSubscription(actor, plan, cycle);
+  }
+
   listMessagingContacts(actor: Parameters<typeof dbStore.listMessagingContacts>[0]) {
     return dbStore.listMessagingContacts(actor);
   }
