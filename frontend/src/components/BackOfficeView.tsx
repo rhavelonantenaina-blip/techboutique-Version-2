@@ -3,6 +3,7 @@ import {
   Archive,
   Activity,
   BarChart3,
+  Box,
   Boxes,
   CalendarDays,
   CheckCircle2,
@@ -11,6 +12,8 @@ import {
   Copy,
   CreditCard,
   Download,
+  FileText,
+  Trash2,
   Upload,
   Edit as EditIcon,
   Eye,
@@ -108,10 +111,14 @@ interface BackOfficeViewProps {
 
 type ModuleId =
   | 'dashboard'
+  | 'catalogue'
   | 'categories'
   | 'attributes'
   | 'units'
   | 'ranges'
+  | 'factures'
+  | 'paiements'
+  | 'avoirs'
   | 'settings'
   | 'import_export'
   | 'sales_channels'
@@ -169,6 +176,8 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   const [promotions, setPromotions] = useState<PromoCampaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
+  const [subscriptionExpired, setSubscriptionExpired] = useState(false);
   const loadVersion = useRef(0);
   const staffScopeKey = staffUser
     ? `${staffUser.id}:${staffUser.role}:${staffUser.storeIds.slice().sort().join(',')}`
@@ -265,6 +274,20 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         );
       }
 
+      addTask(
+        'mon abonnement',
+        apiRequest<{ subscription: SubscriptionRecord | null }>('/subscriptions/me'),
+        (r) => {
+          setSubscription(r.subscription ?? null);
+          const sub = r.subscription;
+          const now = new Date();
+          const expired = sub
+            ? sub.status === 'past_due' || sub.status === 'suspended' || new Date(sub.renewalDate) < now
+            : false;
+          setSubscriptionExpired(expired);
+        },
+      );
+
       if (hasPermission(staffUser, 'reports.view')) {
         addTask('journal d’audit', apiRequest<{ logs: AuditLog[] }>('/audit'), (r) => setAuditLogs(r.logs));
         addTask('promotions', apiRequest<{ promotions: PromoCampaign[] }>('/promotions'), (r) => setPromotions(r.promotions));
@@ -287,33 +310,60 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     void loadBackOfficeData();
   }, [loadBackOfficeData]);
 
+  useEffect(() => {
+    if (subscriptionExpired && activeModule !== 'messenger') {
+      setActiveModule('messenger');
+    }
+  }, [subscriptionExpired, activeModule]);
+
   const navItems = useMemo(() => {
     if (!staffUser) return [];
-    const items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; isSuperadmin?: boolean }[] = [
+    if (subscriptionExpired) {
+      return [{ id: 'messenger', label: 'Messagerie', icon: MessageSquare }];
+    }
+    const items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; isSuperadmin?: boolean; children?: { id: string; label: string; icon: React.ComponentType<{ className?: string }> }[] }[] = [
       { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3 },
     ];
 
-    if (staffUser.role === 'ADMIN' || staffUser.role === 'SUPERADMIN') {
-      items.push({ id: 'messenger', label: 'Messagerie', icon: MessageSquare });
+    // ---- Groupe Catalogue & Produit (ADMIN / MANAGER / STOCK_KEEPER) ----
+    if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'catalog.view')) {
+      items.push({
+        id: 'catalogue',
+        label: 'Catalogue & Produit',
+        icon: Package,
+        children: [
+          { id: 'categories', label: 'Catégories', icon: FolderTree },
+          { id: 'attributes', label: 'Attributs', icon: Layers },
+          { id: 'units', label: 'Unités', icon: Ruler },
+          { id: 'ranges', label: 'Gammes', icon: Layers },
+          { id: 'products', label: 'Produits & Variantes', icon: Box },
+        ],
+      });
     }
+
+    // ---- Groupe Facturation SaaS (ADMIN / SUPERADMIN) ----
     if (staffUser.role === 'ADMIN' && staffUser.storeIds.length > 0) {
+      items.push({
+        id: 'facturation',
+        label: 'Facturation SaaS',
+        icon: Receipt,
+        children: [
+          { id: 'factures', label: 'Factures', icon: FileText },
+          { id: 'paiements', label: 'Paiements', icon: CreditCard },
+          { id: 'avoirs', label: 'Avoirs', icon: Trash2 },
+        ],
+      });
       items.push({ id: 'maboutique', label: 'Ma boutique', icon: StoreIcon });
       items.push({ id: 'abonnement', label: 'Mon abonnement', icon: CreditCard });
-      items.push({ id: 'facturation', label: 'Facturation', icon: Receipt });
     }
     if (staffUser.role === 'SUPERADMIN') {
       items.push({ id: 'facturation', label: 'Facturation SaaS', icon: Receipt });
+      items.push({ id: 'subscriptions', label: 'Abonnements (Superadmin)', icon: Layers, isSuperadmin: true });
     }
 
-    if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'catalog.view')) {
-      items.push({ id: 'categories', label: 'Catégories', icon: FolderTree });
-      items.push({ id: 'attributes', label: 'Attributs', icon: Layers });
-      items.push({ id: 'units', label: 'Unités', icon: Ruler });
-      items.push({ id: 'ranges', label: 'Gammes', icon: Layers });
-      items.push({ id: 'parametres', label: 'Paramètres', icon: Settings });
-      items.push({ id: 'import_export', label: 'Import / Export', icon: Upload });
-      items.push({ id: 'sales_channels', label: 'Canaux de vente', icon: ShoppingBag });
-      items.push({ id: 'products', label: 'Produits & Variantes', icon: Package });
+    // ---- Groupe Profil (tous) ----
+    if (staffUser.role === 'ADMIN' || staffUser.role === 'SUPERADMIN') {
+      items.push({ id: 'messenger', label: 'Messagerie', icon: MessageSquare });
     }
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'stock.view')) {
       items.push({ id: 'stock', label: 'Stocks & Mouvements', icon: Boxes });
@@ -362,28 +412,66 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   }, [moduleSearch, navItems]);
 
   const GROUP_OF: Record<string, string> = {
-    dashboard: 'Pilotage', parametres: 'Pilotage', messenger: 'Pilotage',
-    categories: 'Catalogue', attributes: 'Catalogue', units: 'Catalogue', ranges: 'Catalogue', settings: 'Catalogue', import_export: 'Catalogue', sales_channels: 'Catalogue', products: 'Catalogue', medias: 'Catalogue',
-    orders: 'Ventes', promotions: 'Ventes', pos_reports: 'Ventes', stock: 'Ventes',
+    dashboard: 'Pilotage', parametres: 'Pilotage',
+    catalogue: 'Catalogue & Produit', categories: 'Catalogue & Produit', attributes: 'Catalogue & Produit', units: 'Catalogue & Produit', ranges: 'Catalogue & Produit', products: 'Catalogue & Produit', import_export: 'Catalogue & Produit', sales_channels: 'Catalogue & Produit', medias: 'Catalogue & Produit',
+    facturation: 'Facturation SaaS', factures: 'Facturation SaaS', paiements: 'Facturation SaaS', avoirs: 'Facturation SaaS', abonnement: 'Facturation SaaS', maboutique: 'Facturation SaaS', subscriptions: 'Facturation SaaS',
+    messenger: 'Profil',
+    stock: 'Ventes & Stock', orders: 'Ventes & Stock', promotions: 'Ventes & Stock', pos_reports: 'Ventes & Stock',
     customers: 'Clients', audit: 'Clients',
-    users: 'Équipe', personnel: 'Équipe', rbac: 'Équipe', conformite: 'Équipe', boutiques: 'Équipe', lifecycle: 'Équipe', stores: 'Équipe', subscriptions: 'Équipe', facturation: 'Équipe', maboutique: 'Équipe', abonnement: 'Équipe',
+    users: 'Équipe', personnel: 'Équipe', rbac: 'Équipe', conformite: 'Équipe', boutiques: 'Équipe', lifecycle: 'Équipe', stores: 'Équipe',
   };
 
-  const renderNavItems = (items: typeof navItems) => {
-    const groups = new Map<string, typeof navItems>();
+  type NavItem = {
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    isSuperadmin?: boolean;
+    children?: NavItem[];
+  };
+
+  const renderNavItems = (items: NavItem[]) => {
+    const groups = new Map<string, NavItem[]>();
     for (const it of items) { const g = GROUP_OF[it.id] ?? 'Autres'; const arr = groups.get(g) ?? []; arr.push(it); groups.set(g, arr); }
-    return Array.from(groups.entries()).map(([group, arr]) => (
-      <div key={group} className="w-full space-y-1.5">
-        <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{group}</p>
-        <div className="flex flex-wrap gap-1.5">
-          {arr.map((item) => { const Icon = item.icon; return (
-            <button key={item.id} type="button" onClick={() => setActiveModule(item.id)} className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${activeModule === item.id ? 'bg-[#0A2540] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>
-              <Icon className="h-3.5 w-3.5" />{item.label}
-            </button>
-          ); })}
+    return Array.from(groups.entries()).map(([group, arr]) => {
+      const activeClass = 'bg-[#0A2540] text-white';
+      const inactiveClass = 'bg-slate-100 text-slate-600 hover:bg-slate-200';
+      const darkActive = 'dark:bg-slate-800 dark:text-white';
+      const darkInactive = 'dark:bg-slate-800 dark:text-slate-300';
+      return (
+        <div key={group} className="w-full space-y-1.5">
+          <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{group}</p>
+          <div className="flex flex-wrap flex-col gap-1">
+            {arr.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeModule === item.id || (item.children && item.children.some((c) => activeModule === c.id));
+              const btnClass = `w-full inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-semibold transition-colors ${isActive ? activeClass + ' ' + darkActive : inactiveClass + ' ' + darkInactive}`;
+              return (
+                <div key={item.id}>
+                  <button type="button" onClick={() => setActiveModule(item.id as ModuleId)} className={btnClass}>
+                    <Icon className="h-3.5 w-3.5" />{item.label}
+                    {item.children && <ChevronRight className="ml-auto h-3 w-3" />}
+                  </button>
+                  {item.children && activeModule === item.id && (
+                    <div className="ml-3 flex flex-col gap-0.5 border-l border-slate-200 pl-2 dark:border-slate-700">
+                      {item.children.map((child) => {
+                        const CIcon = child.icon;
+                        const childActive = activeModule === child.id;
+                        const childClass = `inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium transition-colors ${childActive ? 'bg-[#0A2540]/20 text-[#0A2540]' : 'text-slate-500 hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-800'}`;
+                        return (
+                          <button key={child.id} type="button" onClick={() => setActiveModule(child.id as ModuleId)} className={childClass}>
+                            <CIcon className="h-3 w-3" /> {child.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
-    ));
+      );
+    });
   };
 
   useEffect(() => {
@@ -490,10 +578,10 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      setActiveModule(item.id);
-                      setMobileMenuOpen(false);
-                    }}
+                      onClick={() => {
+                        setActiveModule(item.id as ModuleId);
+                        setMobileMenuOpen(false);
+                      }}
                     className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
                       active
                         ? isSuperadmin
@@ -512,6 +600,22 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                   {showAllModules ? 'Voir moins' : `Voir plus (${visibleNavItems.length - 10})`}
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Bandeau d'avertissement abonnement expiré */}
+        {subscriptionExpired && (
+          <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200 shadow-sm">
+            <div className="flex items-start gap-2">
+              <span className="shrink-0 mt-0.5">⚠️</span>
+              <div>
+                <p className="font-semibold">Abonnement expiré ou suspendu.</p>
+                <p className="text-xs mt-1 text-red-700 dark:text-red-400">
+                  Toutes les fonctionnalités sont bloquées sauf la messagerie. Votre boutique est masquée aux clients.
+                  Renouvelez votre abonnement dans « Mon abonnement » ou contactez le superadmin via la messagerie pour réactiver votre boutique.
+                </p>
+              </div>
             </div>
           </div>
         )}
@@ -597,10 +701,10 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveModule(item.id)}
+                        onClick={() => setActiveModule(item.id as ModuleId)}
                         className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-3.5 py-1.5 transition-colors ${
                           active
-                            ? item.isSuperadmin
+                            ? (item as { isSuperadmin?: boolean }).isSuperadmin
                               ? 'border-[#6D28D9] bg-[#6D28D9]/10 font-semibold text-[#6D28D9] dark:border-violet-500 dark:bg-violet-950/60 dark:text-violet-300'
                               : 'border-[#4C1D95] bg-[#FAF5FF] font-semibold text-[#4C1D95] dark:border-violet-500 dark:bg-violet-900/60 dark:text-violet-300'
                             : 'border-[#E9D7FF] bg-white text-slate-600 hover:border-[#C4B5FD] hover:text-[#4C1D95] dark:border-violet-800 dark:bg-slate-900 dark:text-violet-300 dark:hover:border-violet-700'
@@ -654,7 +758,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                 onSelectModule={(module) => {
                   const availableModule = navItems.find((item) => item.id === module);
                   if (availableModule) {
-                    setActiveModule(availableModule.id);
+                    setActiveModule(availableModule.id as ModuleId);
                     return;
                   }
                   setBannerMsg({ type: 'err', text: 'Ce module n’est pas disponible pour votre rôle.' });

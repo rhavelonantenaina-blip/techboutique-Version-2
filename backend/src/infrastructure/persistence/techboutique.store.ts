@@ -6601,7 +6601,7 @@ this.posSessions = loaded.posSessions;
     this.loginAttempts.delete(key);
   }
 
-  createInvoice(input: { storeId: string; storeName: string; planLabel: string; amount: number; period: string; taxRate?: number }): SaaSInvoice {
+  createInvoice(input: { storeId: string; storeName: string; customerName?: string; planLabel: string; amount: number; period: string; taxRate?: number }): SaaSInvoice {
     const subtotal = Math.max(0, Math.round(input.amount));
     const tax = Math.round(subtotal * (input.taxRate ?? 0));
     const now = new Date();
@@ -6612,6 +6612,7 @@ this.posSessions = loaded.posSessions;
       number: `FAC-${now.getFullYear()}-${String(this.saasInvoices.length + 1).padStart(4, '0')}`,
       storeId: input.storeId,
       storeName: input.storeName,
+      customerName: input.customerName,
       period: input.period,
       lines: [{ label: `Abonnement ${input.planLabel}`, amount: subtotal }],
       subtotal,

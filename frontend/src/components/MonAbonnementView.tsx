@@ -21,6 +21,7 @@ export function MonAbonnementView({ staffUser: _staffUser }: MonAbonnementViewPr
   const [orderPlan, setOrderPlan] = useState<SubscriptionPlanCatalog | null>(null);
   const [consent, setConsent] = useState(false);
   const [idemKey, setIdemKey] = useState('');
+  const [daysRemaining, setDaysRemaining] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,6 +34,15 @@ export function MonAbonnementView({ staffUser: _staffUser }: MonAbonnementViewPr
       setCatalog(res.catalog);
       setCycle(res.subscription?.cycle ?? 'monthly');
       setQuota(q.quota ?? null);
+      const sub = res.subscription;
+      if (sub?.renewalDate) {
+        const now = new Date();
+        const end = new Date(sub.renewalDate);
+        const days = Math.max(0, Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+        setDaysRemaining(days);
+      } else {
+        setDaysRemaining(null);
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur de chargement.');
@@ -136,10 +146,27 @@ export function MonAbonnementView({ staffUser: _staffUser }: MonAbonnementViewPr
                 <p className="text-[11px] text-slate-400">{cycle === 'annual' ? 'par an' : 'par mois'}</p>
               </div>
             </div>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-center text-[11px]">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[11px]">
               <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"><p className="text-slate-400">Utilisateurs</p><strong className="text-[#0A2540] dark:text-white">{subscription.quotaUsers}</strong></div>
               <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"><p className="text-slate-400">Produits</p><strong className="text-[#0A2540] dark:text-white">{subscription.quotaProducts ?? '∞'}</strong></div>
               <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"><p className="text-slate-400">Renouvellement</p><strong className="text-[#0A2540] dark:text-white">{new Date(subscription.renewalDate).toLocaleDateString()}</strong></div>
+              <div className={`rounded-lg p-2 dark:bg-slate-800/60 text-center text-[11px] ${daysRemaining !== null && daysRemaining <= 7 ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300'}`}><p className="text-slate-400">Jours restants</p><strong className="text-[#0A2540] dark:text-white">{daysRemaining === null ? '—' : daysRemaining}</strong></div>
+            </div>
+            {daysRemaining !== null && daysRemaining <= 7 && (
+              <div className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                Votre abonnement expire dans {daysRemaining} jour(s). Renouvelez maintenant pour éviter l'interruption de service.
+              </div>
+            )}
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => openOrder(catalog.find((p) => p.plan === subscription.plan)!)}
+                className={`inline-flex items-center gap-1 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${saving ? 'opacity-50 cursor-not-allowed' : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'}`}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />Renouveler maintenant
+              </button>
+              <span className="text-[10px] text-slate-400">· Même offre et durée actuelle</span>
             </div>
           </div>
 

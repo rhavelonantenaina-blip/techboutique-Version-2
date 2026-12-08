@@ -1361,6 +1361,7 @@ export interface SaaSInvoice {
   number: string;
   storeId: string;
   storeName: string;
+  customerName?: string;
   period: string;
   lines: InvoiceLine[];
   subtotal: number;

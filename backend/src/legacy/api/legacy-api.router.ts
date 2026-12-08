@@ -4527,7 +4527,7 @@ export function createApiRouter() {
     const sub = dbStore.subscriptions.find((s) => s.storeId === store.id);
     const catalog = sub ? SUBSCRIPTION_PLAN_CATALOG.find((p) => p.plan === sub.plan) : undefined;
     const amount = Number(req.body?.amount ?? (sub?.cycle === 'annual' ? catalog?.annualFee : catalog?.monthlyFee) ?? 0);
-    const invoice = dbStore.createInvoice({ storeId: store.id, storeName: store.name, planLabel: catalog?.label ?? sub?.plan ?? 'Abonnement', amount, period: String(req.body?.period ?? new Date().toISOString().slice(0, 7)) });
+    const invoice = dbStore.createInvoice({ storeId: store.id, storeName: store.name, customerName: String(req.body?.customerName ?? '').trim() || undefined, planLabel: catalog?.label ?? sub?.plan ?? 'Abonnement', amount, period: String(req.body?.period ?? new Date().toISOString().slice(0, 7)) });
     res.status(201).json({ invoice });
   });
 

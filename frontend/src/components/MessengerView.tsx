@@ -279,6 +279,16 @@ export function MessengerView({ staffUser }: MessengerViewProps) {
           }}
         />
       )}
+
+      {/* Bouton flottant nouvelle discussion (style WhatsApp) */}
+      <button
+        type="button"
+        onClick={() => setShowNew(true)}
+        className="fixed bottom-6 right-6 z-50 rounded-full bg-[#2563EB] p-3 shadow-xl text-white hover:bg-[#1D4ED8] transition-colors"
+        aria-label="Nouvelle discussion"
+      >
+        <Plus className="h-5 w-5" />
+      </button>
     </div>
   );
 }
