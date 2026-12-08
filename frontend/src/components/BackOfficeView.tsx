@@ -97,6 +97,7 @@ import { PersonnelView } from './PersonnelView.tsx';
 import { MediaView } from './MediaView.tsx';
 import { MaBoutiqueView } from './MaBoutiqueView.tsx';
 import { SettingsView } from './SettingsView.tsx';
+import { ProfileView } from './ProfileView.tsx';
 import './dashboard-design.css';
 
 interface BackOfficeViewProps {
@@ -133,7 +134,6 @@ type ModuleId =
   | 'subscriptions'
   | 'messenger'
   | 'rbac'
-  | 'boutiques'
   | 'lifecycle'
   | 'abonnement'
   | 'maboutique'
@@ -142,7 +142,8 @@ type ModuleId =
   | 'medias'
   | 'conformite'
   | 'parametres'
-  | 'audit';
+  | 'audit'
+  | 'profile';
 
 export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   snapshot,
@@ -386,9 +387,8 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     }
     // Strictly hidden for store ADMIN / MANAGER / CASHIER — visible ONLY to SUPERADMIN
     if (staffUser.role === 'SUPERADMIN' && hasPermission(staffUser, 'stores.manage')) {
-      items.push({ id: 'boutiques', label: 'Boutiques', icon: StoreIcon, isSuperadmin: true });
-      items.push({ id: 'lifecycle', label: 'Cycle de vie', icon: Activity, isSuperadmin: true });
       items.push({ id: 'stores', label: 'Boutiques (Superadmin)', icon: StoreIcon, isSuperadmin: true });
+      items.push({ id: 'lifecycle', label: 'Cycle de vie', icon: Activity, isSuperadmin: true });
     }
     if (staffUser.role === 'SUPERADMIN' && hasPermission(staffUser, 'subscriptions.manage')) {
       items.push({ id: 'subscriptions', label: 'Abonnements (Superadmin)', icon: Layers, isSuperadmin: true });
@@ -399,6 +399,11 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     if (hasPermission(staffUser, 'exploitant.read')) {
       items.push({ id: 'conformite', label: 'Conformité', icon: Shield });
     }
+    // ---- Groupe Profil ----
+    if (staffUser.role === 'ADMIN' && staffUser.storeIds.length > 0) {
+      items.push({ id: 'maboutique', label: 'Ma boutique', icon: StoreIcon });
+      items.push({ id: 'parametres', label: 'Paramètres', icon: Settings });
+    }
     return items;
   }, [staffUser]);
 
@@ -408,13 +413,13 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   }, [moduleSearch, navItems]);
 
   const GROUP_OF: Record<string, string> = {
-    dashboard: 'Pilotage', parametres: 'Pilotage',
+    dashboard: 'Pilotage',
     catalogue: 'Catalogue & Produit', categories: 'Catalogue & Produit', attributes: 'Catalogue & Produit', units: 'Catalogue & Produit', ranges: 'Catalogue & Produit', products: 'Catalogue & Produit', import_export: 'Catalogue & Produit', sales_channels: 'Catalogue & Produit', medias: 'Catalogue & Produit',
-    facturation: 'Facturation SaaS', factures: 'Facturation SaaS', paiements: 'Facturation SaaS', avoirs: 'Facturation SaaS', abonnement: 'Facturation SaaS', maboutique: 'Facturation SaaS', subscriptions: 'Facturation SaaS',
-    messenger: 'Profil',
+    facturation: 'Facturation SaaS', factures: 'Facturation SaaS', paiements: 'Facturation SaaS', avoirs: 'Facturation SaaS', abonnement: 'Facturation SaaS', subscriptions: 'Facturation SaaS',
+    messenger: 'Profil', maboutique: 'Profil', parametres: 'Profil',
     stock: 'Ventes & Stock', orders: 'Ventes & Stock', promotions: 'Ventes & Stock', pos_reports: 'Ventes & Stock',
     customers: 'Clients', audit: 'Clients',
-    users: 'Équipe', personnel: 'Équipe', rbac: 'Équipe', conformite: 'Équipe', boutiques: 'Équipe', lifecycle: 'Équipe', stores: 'Équipe',
+    users: 'Équipe', personnel: 'Équipe', rbac: 'Équipe', conformite: 'Équipe', lifecycle: 'Équipe', stores: 'Équipe',
   };
 
   type NavItem = {
@@ -739,8 +744,8 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               </div>
             )}
 
-            {activeModule === 'parametres' && (
-              <SettingsView staffUser={staffUser} onLogout={onLogout} />
+            {activeModule === 'profile' && (
+              <ProfileView staffUser={staffUser} onLogout={onLogout} />
             )}
 
             {activeModule === 'dashboard' && (
@@ -779,7 +784,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <RolesPermissionsView staffUser={staffUser} />
             )}
 
-            {activeModule === 'boutiques' && (
+            {activeModule === 'stores' && (
               <BoutiquesView staffUser={staffUser} />
             )}
 
@@ -793,10 +798,6 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
 
             {activeModule === 'facturation' && (
               <FacturationView staffUser={staffUser} />
-            )}
-
-            {activeModule === 'maboutique' && (
-              <MaBoutiqueView staffUser={staffUser} />
             )}
 
             {activeModule === 'abonnement' && (
