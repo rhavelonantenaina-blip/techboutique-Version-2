@@ -3510,39 +3510,44 @@ const CatalogueOverviewSection: React.FC<{
   const totalCategories = categories.length;
   const totalVariants = (snapshot?.variants ?? []).length;
   const lowStock = (snapshot?.stock ?? []).filter((s) => s.available <= 5).length;
+  const outOfStock = (snapshot?.stock ?? []).filter((s) => s.available === 0).length;
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold text-[#0A2540] dark:text-white">Catalogue &amp; Produit</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
           Gestion centralisée de vos catégories, attributs, unités, gammes et produits.
         </p>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="tb-dash-card p-4">
-          <div className="text-slate-500 text-[10px] font-semibold uppercase">Produits</div>
-          <div className="text-2xl font-bold text-[#0A2540] dark:text-white">{totalProducts}</div>
-        </div>
-        <div className="tb-dash-card p-4">
-          <div className="text-slate-500 text-[10px] font-semibold uppercase">Catégories</div>
-          <div className="text-2xl font-bold text-[#0A2540] dark:text-white">{totalCategories}</div>
-        </div>
-        <div className="tb-dash-card p-4">
-          <div className="text-slate-500 text-[10px] font-semibold uppercase">Variantes</div>
-          <div className="text-2xl font-bold text-[#0A2540] dark:text-white">{totalVariants}</div>
-        </div>
-        <div className="tb-dash-card p-4 border-l-4 border-amber-500">
-          <div className="text-slate-500 text-[10px] font-semibold uppercase">Stock faible (≤5)</div>
-          <div className="text-2xl font-bold text-[#92400E] dark:text-amber-400">{lowStock}</div>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { id: 'categories', label: 'Catégories', icon: FolderTree },
-          { id: 'attributes', label: 'Attributs', icon: Layers },
-          { id: 'units', label: 'Unités', icon: Ruler },
-          { id: 'ranges', label: 'Gammes', icon: Layers },
-          { id: 'products', label: 'Produits &amp; Variantes', icon: Box },
+          { label: 'Produits', value: totalProducts, icon: Box, color: 'from-blue-500 to-cyan-500', text: 'text-blue-600 dark:text-blue-400' },
+          { label: 'Catégories', value: totalCategories, icon: FolderTree, color: 'from-purple-500 to-pink-500', text: 'text-purple-600 dark:text-purple-400' },
+          { label: 'Variantes', value: totalVariants, icon: Layers, color: 'from-indigo-500 to-blue-500', text: 'text-indigo-600 dark:text-indigo-400' },
+          { label: 'Stock faible', value: lowStock, icon: Activity, color: lowStock > 0 ? 'from-amber-500 to-orange-500' : 'from-emerald-500 to-teal-500', text: lowStock > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400' },
+        ].map((card) => (
+          <div key={card.label} className="rounded-3xl bg-white p-5 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all group relative overflow-hidden">
+            <div className="absolute right-4 top-4 opacity-20 group-hover:opacity-40 transition-opacity">
+              <card.icon className="h-8 w-8" />
+            </div>
+            <div className="relative z-10 flex items-center justify-between mb-4">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{card.label}</p>
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[linear-gradient(135deg,_var(--tb-gradient-start,_#8b5cf6)_0%,_var(--tb-gradient-end,_#ec4899)_100%)] shadow-md">
+                <card.icon className="h-4.5 w-4.5 text-white" />
+              </div>
+            </div>
+            <div className="text-3xl font-bold {card.text} bg-clip-text text-transparent">{card.value}</div>
+            <div className="mt-2 h-1 w-8 rounded-full bg-[linear-gradient(135deg,_var(--tb-gradient-start,_#8b5cf6)_0%,_var(--tb-gradient-end,_#ec4899)_100%)] opacity-60" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {[
+          { id: 'categories', label: 'Catégories', icon: FolderTree, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950/30' },
+          { id: 'attributes', label: 'Attributs', icon: Layers, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950/30' },
+          { id: 'units', label: 'Unités', icon: Ruler, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
+          { id: 'ranges', label: 'Gammes', icon: Layers, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950/30' },
+          { id: 'products', label: 'Produits &amp; Variantes', icon: Box, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
         ].map((item) => {
           const Icon = item.icon;
           return (
@@ -3550,10 +3555,16 @@ const CatalogueOverviewSection: React.FC<{
               key={item.id}
               type="button"
               onClick={() => onSelectModule(item.id as ModuleId)}
-              className="tb-dash-card p-3 flex items-center gap-3 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className={`tb-dash-card p-4 flex items-center gap-4 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 transition-all cursor-pointer group relative overflow-hidden rounded-3xl ${item.bg}`}
             >
-              <Icon className="h-4 w-4 text-[#0A2540] dark:text-white" />
-              <span className="text-sm font-medium text-[#0A2540] dark:text-white">{item.label}</span>
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white shadow-sm group-hover:scale-105 transition-transform">
+                <Icon className="h-5 w-5 {item.color}" />
+              </div>
+              <div className="flex-1">
+                <span className="block text-sm font-medium {item.color}">{item.label}</span>
+                <span className="block text-[10px] text-slate-400 mt-0.5">Gérer les {item.label.toLowerCase()}</span>
+              </div>
+              <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-[#0A2540] dark:group-hover:text-white transition-colors" />
             </button>
           );
         })}
