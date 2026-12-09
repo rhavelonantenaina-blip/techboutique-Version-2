@@ -812,3 +812,55 @@
   width: 200%;
   height: 200%;
 }
+
+/* Micro-interactions : pulse sur les badges de notification */
+.tb-notify-pulse {
+  animation: tbPulse 2s infinite;
+}
+@keyframes tbPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.05); }
+}
+
+/* Micro-interactions : survol des cartes de confiance */
+.tb-trust-card {
+  transition: all 0.2s ease;
+}
+.tb-trust-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--tb-shadow-md);
+}
+
+/* Micro-interactions : élasticité des boutons CTA principaux */
+.tb-btn-elastic {
+  transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.tb-btn-elastic:active {
+  transform: scale(0.96);
+}
+
+/* Badge de statut animé */
+.tb-status-pulse {
+  position: relative;
+  overflow: hidden;
+}
+.tb-status-pulse::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+  animation: tbShimmer 2s infinite;
+}
+@keyframes tbShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Loader animé */
+.tb-loader {
+  animation: tbSpin 1s linear infinite;
+}
+@keyframes tbSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

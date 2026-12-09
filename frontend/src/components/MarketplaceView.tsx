@@ -15,6 +15,7 @@ import {
   List,
   MapPin,
   Package,
+  PackageCheck,
   Percent,
   Plus,
   RotateCcw,
@@ -829,13 +830,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
               {rootCategories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => onNavigate(buildSearchUrl({ categorySlug: cat.slug }))}
-                  className="tb-studio-card group overflow-hidden text-left"
+                  className="tb-product-card group overflow-hidden text-left"
                 >
                   <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F6FA] dark:bg-slate-800">
                     <img
@@ -844,9 +845,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
+                    {cat.name === 'Informatique' && (
+                      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-[#0A2540] px-2 py-1 rounded-xl text-[10px] font-black text-white shadow-md">
+                        <PackageCheck className="h-3 w-3" />
+                        Pro
+                      </div>
+                    )}
                   </div>
                   <div className="p-3">
                     <p className="font-display text-xs font-bold text-[#0A2540] dark:text-slate-100">{cat.name}</p>
+                    <div className="mt-1 h-1 w-8 rounded-full bg-[#0A2540]/10" />
                   </div>
                 </button>
               ))}

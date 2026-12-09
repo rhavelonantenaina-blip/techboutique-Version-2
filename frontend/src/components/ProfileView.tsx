@@ -203,7 +203,7 @@ export function ProfileView({ staffUser, onLogout }: ProfileViewProps) {
             type="button"
             onClick={() => void handleLogout()}
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400 transition-all shadow-sm hover:shadow-md"
+            className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400 tb-btn-elastic transition-all shadow-sm hover:shadow-md"
           >
             <LogOut className="h-4 w-4" /> Déconnexion
           </button>
