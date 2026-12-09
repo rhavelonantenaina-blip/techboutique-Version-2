@@ -1,14 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Columns2,
   PackageCheck,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Star,
+  Store as StoreIcon,
   Trash2,
+  Truck,
   X,
 } from 'lucide-react';
 import {
@@ -649,31 +655,59 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const store = snapshot.stores.find((s) => s.id === product.storeId);
 
+  const mainImage = product.images?.[0];
+  const thumbImages = product.images?.slice(1, 5) ?? [];
+  const [selectedImage, setSelectedImage] = useState(mainImage);
+
+  const isDigital = product.type === 'digital' || product.type === 'service';
+  const isPromo = Boolean(variant?.promoPrice && variant.promoPrice < (variant?.price ?? product.price));
+  const lowStock = !isDigital && (stockRecord?.available ?? 0) > 0 && (stockRecord?.available ?? 0) <= 5;
+  const outOfStock = !isDigital && (stockRecord?.available ?? 0) === 0;
+
+  const effectivePrice = variant?.price ?? product.price;
+  const displayPrice = isPromo ? variant?.promoPrice ?? effectivePrice : effectivePrice;
+
+  const trustBadges = [
+    { label: 'Paiement sécurisé', icon: ShieldCheck },
+    { label: 'Livraison rapide', icon: Truck },
+    { label: 'Boutique vérifiée', icon: BadgeCheck },
+    { label: 'Retour sous 14j', icon: Check },
+  ];
+
   return (
     <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-4 py-8 sm:px-6 lg:px-8">
       <div className="tb-dash-shell mx-auto max-w-[1360px] p-4 sm:p-7 space-y-6">
-        <div className="flex items-center justify-between gap-4 border-b border-[#E2E8F0] pb-6">
+        {/* Header avec badge promo */}
+        <div className="flex items-start justify-between gap-4 border-b border-[#E2E8F0] pb-6">
           <div>
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0A2540] hover:bg-[#F8FAFC]"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0A2540] hover:bg-[#F8FAFC] shadow-sm"
             >
               <ArrowLeft className="h-4 w-4" />
               Retour
             </button>
-            <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540]">{product.name}</h1>
+            <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540] leading-tight">{product.name}</h1>
             {store && (
-              <p className="text-xs text-slate-500 uppercase tracking-wider">{store.name}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 uppercase tracking-wider">
+                <StoreIcon className="h-3 w-3 shrink-0" />
+                {store.name}
+              </p>
             )}
           </div>
           <div className="flex items-center gap-2">
+            {isPromo && (
+              <span className="rounded-full bg-[#DC2626] px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
+                -{Math.round(((effectivePrice - displayPrice) / effectivePrice) * 100)}%
+              </span>
+            )}
             <button
               type="button"
               onClick={() => onToggleFavorite(productId)}
-              className={`rounded-xl p-2.5 transition-colors ${
+              className={`rounded-xl p-2.5 transition-all duration-200 ${
                 isFavorite
-                  ? 'bg-[#FEF3C7] text-[#D97706]'
+                  ? 'bg-[#FEF3C7] text-[#D97706] shadow-md shadow-[#F59E0B]/30'
                   : 'bg-white border border-[#E2E8F0] text-slate-500 hover:bg-[#F8FAFC]'
               }`}
             >
@@ -682,9 +716,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             <button
               type="button"
               onClick={() => onToggleCompare(productId)}
-              className={`rounded-xl p-2.5 transition-colors ${
+              className={`rounded-xl p-2.5 transition-all duration-200 ${
                 isCompared
-                  ? 'bg-[#DBEAFE] text-[#2563EB]'
+                  ? 'bg-[#DBEAFE] text-[#2563EB] shadow-md shadow-[#3B82F6]/30'
                   : 'bg-white border border-[#E2E8F0] text-slate-500 hover:bg-[#F8FAFC]'
               }`}
             >
@@ -694,75 +728,163 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Galerie produit */}
           <div className="lg:col-span-7 space-y-6">
-            <div className="aspect-video rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden">
-              {product.images?.[0] ? (
-                <img src={product.images![0]} alt={product.name} className="w-full h-full object-cover" />
+            <div className="relative aspect-[4/5] rounded-3xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden shadow-sm group">
+              {mainImage ? (
+                <img
+                  src={selectedImage || mainImage}
+                  alt={product.name}
+                  className="w-full h-full object-cover transition-opacity duration-300"
+                />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-slate-400">
-                  <PackageCheck className="h-12 w-12" />
+                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
+                  <PackageCheck className="h-14 w-14 mb-2" />
+                  <span className="text-xs">Aucune image disponible</span>
+                </div>
+              )}
+
+              {isPromo && (
+                <div className="absolute top-4 left-4 z-10 flex items-center gap-1.5 bg-red-500 px-2 py-1 rounded-xl text-[10px] font-black text-white shadow-md">
+                  <Sparkles className="h-3 w-3" />
+                  PROMO
+                </div>
+              )}
+              {outOfStock && (
+                <div className="absolute bottom-4 left-4 z-10 flex items-center gap-1.5 bg-red-900 px-2 py-1 rounded-xl text-[10px] font-semibold text-white shadow-lg">
+                  Rupture
+                </div>
+              )}
+              {product.isNew && (
+                <div className="absolute top-4 right-4 z-10 flex items-center gap-1.5 bg-blue-500 px-2 py-1 rounded-xl text-[10px] font-black text-white shadow-md">
+                  <Star className="h-3 w-3" />
+                  Nouveau
                 </div>
               )}
             </div>
+
+            {/* Miniatures */}
+            {thumbImages.length > 0 && (
+              <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide sm:pb-0">
+                {[mainImage, ...thumbImages].map((img, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSelectedImage(img)}
+                    className={`flex-shrink-0 w-16 h-20 rounded-xl overflow-hidden border-2 transition-all duration-200 ${
+                      selectedImage === img
+                        ? 'border-[#0A2540] shadow-md shadow-[#0A2540]/20'
+                        : 'border-transparent hover:border-[#2563EB]/50'
+                    }`}
+                  >
+                    <img src={img} alt={`Miniature ${idx + 1}`} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
+          {/* Informations produit */}
           <div className="lg:col-span-5 space-y-6">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
-              <h2 className="font-semibold text-lg text-[#0A2540]">Prix</h2>
-              <p className="mt-1 text-3xl font-extrabold text-[#0A2540] tabular-nums">
-                {formatAriary(variant?.price ?? product.price)}
-              </p>
-              {variant?.promoPrice && variant.promoPrice < (variant?.price ?? product.price) && (
-                <p className="text-sm text-slate-500 line-through">
-                  {formatAriary(variant.promoPrice)}
+            {/* Carte prix & stock */}
+            <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
+                <ShoppingBag className="h-12 w-12 text-slate-100" />
+              </div>
+              <h2 className="font-semibold text-lg text-[#0A2540] mb-1">Prix</h2>
+              <div className="flex items-baseline gap-2 mb-3">
+                <p className="text-4xl font-extrabold text-[#0A2540] tabular-nums">
+                  {formatAriary(displayPrice)}
                 </p>
-              )}
-              <p className="mt-2 text-sm text-slate-600">{stockRecord?.available ?? 0} en stock</p>
+                {isPromo && (
+                  <span className="text-sm font-semibold text-[#DC2626] tabular-nums">
+                    {formatAriary(effectivePrice)}
+                  </span>
+                )}
+                {isPromo && (
+                  <span className="text-xs text-slate-400 line-through">
+                    {formatAriary(effectivePrice)}
+                  </span>
+                )}
+              </div>
+              <p className={`text-sm font-medium mb-4 ${
+                outOfStock
+                  ? 'text-[#DC2626]'
+                  : lowStock
+                    ? 'text-[#F97316]'
+                    : 'text-[#16A34A]'
+              }`}>
+                {isDigital ? 'Téléchargement immédiat' : outOfStock ? 'Rupture de stock' : lowStock ? `Stock limité (${stockRecord?.available})` : `En stock (${stockRecord?.available})`}
+              </p>
 
               <div className="mt-6">
                 <button
                   type="button"
                   onClick={() => { if (variant && store) onAddToCart(product, variant, store, 1); }}
-                  disabled={!variant || !store || (stockRecord?.available ?? 0) === 0}
-                  className={`w-full rounded-xl px-5 py-3 text-sm font-semibold transition-colors ${
-                    !variant || !store || (stockRecord?.available ?? 0) === 0
-                      ? 'bg-slate-200 text-slate-500'
-                      : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+                  disabled={!variant || !store || outOfStock}
+                  className={`w-full rounded-xl px-5 py-4 text-sm font-semibold transition-all duration-200 shadow-sm ${
+                    !variant || !store || outOfStock
+                      ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      : 'tb-btn-wave bg-gradient-to-br from-[#0A2540] to-[#2563EB] text-white hover:from-[#2563EB] hover:to-[#1D4ED8] shadow-lg hover:shadow-xl transform hover:-translate-y-1'
                   }`}
                 >
-                  {variant && (stockRecord?.available ?? 0) > 0 ? 'Ajouter au panier' : 'Rupture de stock'}
+                  <div className="flex items-center justify-center gap-2">
+                    {variant && (stockRecord?.available ?? 0) > 0 ? (
+                      <>
+                        <ShoppingBag className="h-4 w-4" />
+                        Ajouter au panier
+                      </>
+                    ) : (
+                      <span>Rupture de stock</span>
+                    )}
+                  </div>
                 </button>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
-              <h2 className="font-semibold text-lg text-[#0A2540]">Détails</h2>
-              <p className="mt-2 text-sm text-slate-600 whitespace-pre-wrap">
+            {/* Badges de confiance */}
+            <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+              <h2 className="font-semibold text-lg text-[#0A2540] mb-4">Pourquoi acheter chez nous ?</h2>
+              <div className="grid grid-cols-2 gap-3">
+                {trustBadges.map((badge, idx) => (
+                  <div key={badge.label} className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0]">
+                    <badge.icon className="h-4 w-4 text-[#0A2540]" />
+                    <span className="text-sm font-medium text-[#0A2540]">{badge.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Détails */}
+            <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+              <h2 className="font-semibold text-lg text-[#0A2540] mb-4">Détails</h2>
+              <p className="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">
                 {product.description ?? 'Aucune description disponible.'}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
-              <h2 className="font-semibold text-lg text-[#0A2540]">Actions</h2>
+            {/* Actions */}
+            <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm">
+              <h2 className="font-semibold text-lg text-[#0A2540] mb-4">Actions rapides</h2>
               <div className="space-y-3">
                 <button
                   type="button"
                   onClick={onOpenAccount}
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC]"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC] transition-colors"
                 >
                   Mon compte
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenB2B(productId)}
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC]"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC] transition-colors"
                 >
                   Devis B2B
                 </button>
                 <button
                   type="button"
                   onClick={onOpenCompare}
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC]"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC] transition-colors"
                 >
                   Comparateur
                 </button>

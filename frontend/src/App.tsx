@@ -540,13 +540,17 @@ export default function App() {
       <header
         className={
           isMarketplaceHome
-            ? 'sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 text-[#0A2540] backdrop-blur-md shadow-[0_1px_12px_rgba(10,37,64,0.04)] dark:border-slate-800 dark:bg-slate-950/95 dark:text-slate-100 transition-colors duration-200'
+            ? 'sticky top-0 z-40 border-b border-white/90 bg-white/95 text-[#0A2540] backdrop-blur-xl shadow-[0_4px_24px_rgba(10,37,64,0.06)] transition-all duration-300'
             : darkMode
               ? 'sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 text-slate-100 backdrop-blur-md shadow-sm transition-colors duration-200'
-              : 'sticky top-0 z-40 border-b border-white/10 bg-[#0A2540] text-white shadow-sm transition-colors duration-200'
+              : 'sticky top-0 z-40 border-b border-white/10 bg-gradient-to-b from-[#0A2540] to-[#1e3a8a] text-white shadow-sm transition-colors duration-200'
         }
       >
-        <div className="w-full flex items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-12">
+        {/* Animated gradient accent on homepage */}
+        {isMarketplaceHome && (
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#2563EB] to-transparent opacity-60 animate-pulse" />
+        )}
+        <div className="w-full flex items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-12 relative z-10">
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
@@ -554,8 +558,8 @@ export default function App() {
               aria-label="Menu principal"
               className={
                 isMarketplaceHome
-                  ? 'rounded-lg p-1.5 text-[#0A2540] hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800 lg:hidden'
-                  : 'rounded-lg p-1.5 text-slate-200 hover:bg-white/10 dark:hover:bg-slate-800 lg:hidden'
+                  ? 'rounded-xl p-2 text-[#0A2540] hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800 lg:hidden shadow-sm'
+                  : 'rounded-xl p-2 text-slate-200 hover:bg-white/10 dark:hover:bg-slate-800 lg:hidden shadow-sm'
               }
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -567,16 +571,20 @@ export default function App() {
                 e.preventDefault();
                 navigate('/');
               }}
-              className={`font-display text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0 ${
+              className={`font-display text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0 inline-flex items-center gap-2 ${
                 isMarketplaceHome ? 'text-[#0A2540] dark:text-white' : 'text-white'
               }`}
             >
+              <div className="relative inline-flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-[#0A2540] to-[#2563EB] p-0.5 shadow-lg shadow-[#0A2540]/30">
+                <div className="absolute -inset-0.5 bg-gradient-to-r from-[#0A2540] to-[#2563EB] rounded-xl opacity-75 blur animate-pulse" />
+                <span className="relative z-10 text-white text-[10px] font-black">TB</span>
+              </div>
               Tech<span className={isMarketplaceHome ? 'text-[#2563EB] dark:text-[#60A5FA]' : 'text-[#FACC15]'}>Boutique</span>
             </a>
           </div>
 
           <nav
-            className={`hidden lg:flex items-center gap-5 text-[13px] font-medium ${
+            className={`hidden lg:flex items-center gap-6 text-[13px] font-medium ${
               isMarketplaceHome ? 'text-slate-600 dark:text-slate-300' : 'text-slate-300'
             }`}
           >
@@ -589,17 +597,17 @@ export default function App() {
                   e.preventDefault();
                   navigate(item.url);
                 }}
-                className={`whitespace-nowrap shrink-0 py-1 transition-colors duration-150 ${
+                className={`whitespace-nowrap shrink-0 py-2 px-3 rounded-xl transition-all duration-200 ${
                   isMarketplaceHome
-                    ? `hover:text-[#0A2540] dark:hover:text-white ${
+                    ? `hover:bg-[#0A2540]/5 hover:text-[#0A2540] dark:hover:bg-white/10 dark:hover:text-white ${
                         item.active
-                          ? 'font-semibold text-[#0A2540] dark:text-white border-b-2 border-[#0A2540] dark:border-[#60A5FA]'
-                          : 'border-b-2 border-transparent'
+                          ? 'bg-[#0A2540] text-white font-semibold shadow-sm shadow-[#0A2540]/20'
+                          : 'border-transparent'
                       }`
-                    : `hover:text-white ${
+                    : `hover:bg-white/10 hover:text-white ${
                         item.active
-                          ? 'font-semibold text-white border-b-2 border-[#FACC15]'
-                          : 'border-b-2 border-transparent'
+                          ? 'bg-white/20 text-white font-semibold border-b-2 border-[#FACC15]'
+                          : 'border-transparent'
                       }`
                 }`}
               >
@@ -634,12 +642,12 @@ export default function App() {
               aria-pressed={darkMode}
               title={darkMode ? 'Passer au mode clair' : 'Passer au mode sombre'}
               onClick={() => setDarkMode((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-all duration-200 ${
                 darkMode
-                  ? 'border-slate-700 bg-slate-800/90 text-amber-300 hover:bg-slate-700'
+                  ? 'border-slate-700 bg-slate-800/90 text-amber-300 hover:bg-slate-700 shadow-sm'
                   : isMarketplaceHome
-                    ? 'border-slate-200 bg-slate-50 text-[#0A2540] hover:bg-slate-100'
-                    : 'border-white/20 bg-white/10 text-slate-100 hover:bg-white/20'
+                    ? 'border-slate-200 bg-slate-50 text-[#0A2540] hover:bg-slate-100 shadow-sm'
+                    : 'border-white/20 bg-white/10 text-slate-100 hover:bg-white/20 shadow-sm'
               }`}
             >
               {darkMode ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5" />}
@@ -649,14 +657,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 ${
+              className={`relative inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 ${
                 isMarketplaceHome && !darkMode
-                  ? 'bg-[#0A2540] text-white hover:bg-[#2563EB]'
-                  : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+                  ? 'bg-[#0A2540] text-white hover:bg-[#2563EB] shadow-md hover:shadow-lg shadow-[#0A2540]/25'
+                  : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] shadow-md hover:shadow-lg'
               }`}
             >
-              <ShoppingBag className="h-3.5 w-3.5 text-[#FACC15]" />
-              Panier ({cartCount})
+              <div className="relative">
+                <ShoppingBag className="h-3.5 w-3.5 text-[#FACC15]" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-red-500 text-[9px] font-black text-white flex items-center justify-center border-2 border-white dark:border-[#0A2540]">
+                    {cartCount > 9 ? '9+' : cartCount}
+                  </span>
+                )}
+              </div>
+              <span className="hidden sm:inline">Panier ({cartCount})</span>
             </button>
           </div>
         </div>
@@ -676,22 +691,22 @@ export default function App() {
           <div
             className={
               isMarketplaceHome
-                ? 'border-t border-white/80 bg-white/85 dark:border-slate-800 dark:bg-slate-900/95 px-4 py-4 backdrop-blur-xl lg:hidden'
-                : 'border-t border-white/10 bg-[#0A2540] dark:border-slate-800 dark:bg-slate-900 px-4 py-4 lg:hidden'
+                ? 'border-t border-white/80 bg-white/90 dark:border-slate-800 dark:bg-slate-900/98 px-4 py-6 backdrop-blur-2xl lg:hidden shadow-xl'
+                : 'border-t border-white/10 bg-[#0A2540] dark:border-slate-800 dark:bg-slate-900 px-4 py-6 lg:hidden shadow-xl'
             }
           >
-            <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
+            <div className="grid grid-cols-2 gap-3 text-xs font-semibold">
               {navItems.map((item) => (
                 <button
                   key={item.url}
                   type="button"
                   onClick={() => navigate(item.url)}
-                  className={`rounded-xl px-3 py-2 text-left ${
+                  className={`rounded-2xl px-4 py-3 text-left transition-all duration-200 ${
                     item.active
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-[#0A2540] text-white shadow-sm shadow-[#0A2540]/20'
                       : isMarketplaceHome
-                        ? 'bg-white/75 text-[#0A2540] dark:bg-slate-800 dark:text-slate-100'
-                        : 'bg-white/5 text-slate-200 dark:bg-slate-800/80'
+                        ? 'bg-white/70 text-[#0A2540] hover:bg-white/85 dark:bg-slate-800 dark:text-slate-100'
+                        : 'bg-white/5 text-slate-200 hover:bg-white/10 dark:bg-slate-800/80'
                   }`}
                 >
                   {item.label}
@@ -700,10 +715,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('/aide')}
-                className={`rounded-xl px-3 py-2 text-left ${
+                className={`rounded-2xl px-4 py-3 text-left transition-all duration-200 ${
                   isMarketplaceHome
-                    ? 'bg-white/75 text-[#0A2540] dark:bg-slate-800 dark:text-slate-100'
-                    : 'bg-white/5 text-slate-200 dark:bg-slate-800/80'
+                    ? 'bg-white/70 text-[#0A2540] hover:bg-white/85 dark:bg-slate-800 dark:text-slate-100'
+                    : 'bg-white/5 text-slate-200 hover:bg-white/10 dark:bg-slate-800/80'
                 }`}
               >
                 Aide &amp; SAV
@@ -711,10 +726,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('/tarifs')}
-                className={`rounded-xl px-3 py-2 text-left ${
+                className={`rounded-2xl px-4 py-3 text-left transition-all duration-200 ${
                   isMarketplaceHome
-                    ? 'bg-white/75 text-[#0A2540] dark:bg-slate-800 dark:text-slate-100'
-                    : 'bg-white/5 text-slate-200 dark:bg-slate-800/80'
+                    ? 'bg-white/70 text-[#0A2540] hover:bg-white/85 dark:bg-slate-800 dark:text-slate-100'
+                    : 'bg-white/5 text-slate-200 hover:bg-white/10 dark:bg-slate-800/80'
                 }`}
               >
                 Tarifs boutiques
@@ -723,10 +738,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigate('/pos')}
-                  className={`rounded-xl px-3 py-2 text-left ${
+                  className={`rounded-2xl px-4 py-3 text-left transition-all duration-200 ${
                     isMarketplaceHome
-                      ? 'bg-white/75 text-[#16A34A] dark:bg-slate-800 dark:text-emerald-400'
-                      : 'bg-white/5 text-emerald-300 dark:bg-slate-800/80'
+                      ? 'bg-[#16A34A]/10 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400 hover:bg-emerald-700/10 dark:hover:bg-emerald-900/40'
+                      : 'bg-white/5 text-emerald-300 hover:bg-white/10 dark:bg-slate-800/80'
                   }`}
                 >
                   Caisse POS
@@ -736,10 +751,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigate(staffPortalUrl)}
-                  className={`rounded-xl px-3 py-2 text-left ${
+                  className={`rounded-2xl px-4 py-3 text-left transition-all duration-200 ${
                     isMarketplaceHome
-                      ? 'bg-white/75 text-[#2563EB] dark:bg-slate-800 dark:text-blue-400'
-                      : 'bg-white/5 text-blue-300 dark:bg-slate-800/80'
+                      ? 'bg-[#2563EB]/10 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400 hover:bg-blue-700/10 dark:hover:bg-blue-900/40'
+                      : 'bg-white/5 text-blue-300 hover:bg-white/10 dark:bg-slate-800/80'
                   }`}
                 >
                   Back-Office
