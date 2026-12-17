@@ -1487,26 +1487,9 @@ const CategoriesSection: React.FC<{
   const [showCreate, setShowCreate] = useState(false);
 
   const [newName, setNewName] = useState('');
+  const [newCode, setNewCode] = useState('');
   const [newParentId, setNewParentId] = useState('');
-
-  const nextCategoryCode = useMemo(() => {
-    const existing = new Set(categories.map((c) => c.code.toUpperCase()));
-    let maxNum = categories.length;
-    for (const c of categories) {
-      const match = /^CAT-(\d+)$/i.exec(c.code.trim());
-      if (match) {
-        const parsed = Number(match[1]);
-        if (Number.isFinite(parsed) && parsed > maxNum) maxNum = parsed;
-      }
-    }
-    let nextNum = maxNum + 1;
-    let candidate = `CAT-${String(nextNum).padStart(3, '0')}`;
-    while (existing.has(candidate)) {
-      nextNum += 1;
-      candidate = `CAT-${String(nextNum).padStart(3, '0')}`;
-    }
-    return candidate;
-  }, [categories]);
+  const [newSupportsSize, setNewSupportsSize] = useState(false);
 
   // Helper : chemin hiérarchique complet d'une catégorie
   const getCategoryPath = useCallback(
@@ -1574,13 +1557,15 @@ const CategoriesSection: React.FC<{
         method: 'POST',
         body: JSON.stringify({
           name: newName,
-          code: nextCategoryCode,
+          code: newCode.trim().toUpperCase(),
           slug: slugify(newName),
           parentId: newParentId || null,
-          supportsSize: false,
+          supportsSize: newSupportsSize,
         }),
       });
       setNewName('');
+      setNewCode('');
+      setNewSupportsSize(false);
       setShowCreate(false);
       await onReload();
       onNotify({ type: 'ok', text: 'Catégorie créée avec succès.' });
@@ -1675,7 +1660,7 @@ const CategoriesSection: React.FC<{
       {showCreate && canManage && (
         <form onSubmit={handleCreateCategory} className="tb-dash-card border-[#DBEAFE] p-5">
           <h2 className="text-sm font-bold text-[#4C1D95]">Créer une catégorie</h2>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
             <input
               type="text"
               required
@@ -1683,6 +1668,14 @@ const CategoriesSection: React.FC<{
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              required
+              placeholder="Code unique (ex: CAT-069)"
+              value={newCode}
+              onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs uppercase"
             />
             <select
               value={newParentId}
@@ -1699,6 +1692,14 @@ const CategoriesSection: React.FC<{
                   </option>
                 ))}
             </select>
+            <label className="flex items-center gap-2 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={newSupportsSize}
+                onChange={(e) => setNewSupportsSize(e.target.checked)}
+              />
+              Tailles (vêtements/chaussures)
+            </label>
           </div>
 
           {/* Aperçu du chemin hiérarchique */}
@@ -1728,7 +1729,7 @@ const CategoriesSection: React.FC<{
                 <span className="text-[#3B6AF7] font-bold">{newName}</span>
               </div>
               <p className="mt-1.5 text-[10px] text-slate-500">
-                Code auto : <span className="font-mono">{nextCategoryCode}</span> · Slug généré : <span className="font-mono">{slugify(newName)}</span> · Canaux par défaut : POS, Web, Mobile, Marketplace.
+                Slug généré : <span className="font-mono">{slugify(newName)}</span> · Canaux par défaut : POS, Web, Mobile, Marketplace.
               </p>
             </div>
           )}
@@ -3547,7 +3548,7 @@ const CatalogueOverviewSection: React.FC<{
           { id: 'attributes', label: 'Attributs', icon: Layers, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950/30' },
           { id: 'units', label: 'Unités', icon: Ruler, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
           { id: 'ranges', label: 'Gammes', icon: Layers, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950/30' },
-          { id: 'products', label: 'Produits & Variantes', icon: Box, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
+          { id: 'products', label: 'Produits &amp; Variantes', icon: Box, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
         ].map((item) => {
           const Icon = item.icon;
           return (
