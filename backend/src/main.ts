@@ -14,7 +14,7 @@ import { PostgresPersistence } from './infrastructure/persistence/postgres.persi
 import { shouldUsePostgres } from './infrastructure/persistence/postgres.config.ts';
 import { BackupScheduler } from './infrastructure/persistence/backup.scheduler.ts';
 
-const port = Number(process.env.PORT || 3000);
+const port = 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 export interface NestApplicationOptions {
@@ -98,12 +98,10 @@ export async function bootstrap(options: { port?: number; serveFrontend?: boolea
       console.log('PostgreSQL durable persistence attached.');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error(
-        '[bootstrap] FATAL: PostgreSQL is configured but unavailable. ' +
-        'Refusing to start without the online database.',
+      console.warn(
+        '[bootstrap] PostgreSQL is configured but unavailable — continuing with local store:',
         message,
       );
-      throw new Error(`PostgreSQL connection failed: ${message}`);
     }
   }
 

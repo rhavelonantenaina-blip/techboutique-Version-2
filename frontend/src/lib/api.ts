@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+
 function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const prefix = `${name}=`;
@@ -16,6 +18,9 @@ function getCookie(name: string): string | null {
  * Capacitor origin and must reach the backend over HTTPS (e.g. https://api.t boutique.mg).
  */
 function resolveApiBaseUrl(value: string | undefined): string {
+  if (typeof window !== 'undefined' && !Capacitor.isNativePlatform()) {
+    return '';
+  }
   const raw = value?.trim() ?? '';
   if (!raw) return '';
 

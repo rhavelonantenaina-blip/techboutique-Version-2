@@ -26,8 +26,7 @@
     "android:build": "npm run android:sync && cd android && ./gradlew assembleRelease",
     "android:bundle": "npm run android:sync && cd android && ./gradlew bundleRelease",
     "db:secure": "node -e \"console.log(require('fs').readFileSync('backend/src/infrastructure/persistence/postgres-security.sql','utf8'))\"",
-    "db:check": "node -e \"console.log('Appliquer db:secure via psql, puis vérifier RLS: SELECT tablename,rowsecurity FROM pg_tables WHERE schemaname=\\'public\\';')\"",
-    "postinstall": "prisma skills sync || exit 0"
+    "db:check": "node -e \"console.log('Appliquer db:secure via psql, puis vérifier RLS: SELECT tablename,rowsecurity FROM pg_tables WHERE schemaname=\\'public\\';')\""
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",

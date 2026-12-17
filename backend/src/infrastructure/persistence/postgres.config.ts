@@ -5,7 +5,6 @@
  * (dev/local default preserved during the transition).
  */
 export function shouldUsePostgres(): boolean {
-  if (process.env.DB_DRIVER?.trim().toLowerCase() === 'postgres') return true;
   if (process.env.DB_DRIVER?.trim().toLowerCase() === 'sqlite') return false;
   if (process.env.DATABASE_URL && process.env.DATABASE_URL.trim()) return true;
   if (process.env.PG_HOST && process.env.PG_HOST.trim()) return true;
