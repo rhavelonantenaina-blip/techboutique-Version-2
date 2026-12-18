@@ -53,7 +53,7 @@ let bearerToken: string | null = null;
 let clientBearerToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {
-  bearerToken = PERSIST_STAFF_BEARER ? token : null;
+  bearerToken = token;
   try {
     if (token && PERSIST_STAFF_BEARER) localStorage.setItem('tb_staff_token', token);
     else localStorage.removeItem('tb_staff_token');
