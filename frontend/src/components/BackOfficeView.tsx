@@ -3917,7 +3917,7 @@ const CatalogueOverviewSection: React.FC<{
           { id: 'attributes', label: 'Attributs', icon: Layers, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950/30' },
           { id: 'units', label: 'Unités', icon: Ruler, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
           { id: 'ranges', label: 'Gammes', icon: Layers, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950/30' },
-          { id: 'products', label: 'Produits &amp; Variantes', icon: Box, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
+          { id: 'products', label: 'Produits & Variantes', icon: Box, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
         ].map((item) => {
           const Icon = item.icon;
           return (

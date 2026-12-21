@@ -48,6 +48,15 @@ test('ST-M00-013: MFA enroll and verify', () => {
   assert.equal(bad.ok, false);
 });
 
+test('ST-M00-013b: MFA secrets are encrypted rather than Base64-encoded', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const user = store.staffUsers.find((candidate) => candidate.role === 'SUPERADMIN')!;
+  const { secret } = store.createMfaFactor(user.id);
+  const factor = store.getMfaFactor(user.id)!;
+  assert.notEqual(factor.secretCiphertext, Buffer.from(secret).toString('base64'));
+  assert.match(factor.secretCiphertext, /^v1:/);
+});
+
 // ST-M00-014: invitation acceptance activates membership
 test('ST-M00-014: invitation accept activates membership', () => {
   const store = new TechBoutiqueStore(':memory:');

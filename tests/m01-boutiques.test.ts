@@ -95,15 +95,36 @@ test('ST-M01: superadmin can create boutique and edit its public about details',
       body: JSON.stringify({ email: initialAdminEmail, password: 'AdminApiPassword2026!' }),
     });
     assert.equal(initialAdminLogin.status, 200);
-    const { user: createdAdmin, token: initialAdminToken } = await initialAdminLogin.json() as {
-      user: { role: string; storeIds: string[] };
-      token: string;
+    const { user: createdAdmin } = await initialAdminLogin.json() as {
+      user: { id: string; role: string; storeIds: string[] };
     };
     assert.equal(createdAdmin.role, 'ADMIN');
     assert.deepEqual(createdAdmin.storeIds, [boutique.id]);
+
+    const resetAdminEmail = `admin-reset-${Date.now()}@example.mg`;
+    const resetPassword = await fetch(`${baseUrl}/platform/boutiques/${boutique.id}/admins/${createdAdmin.id}/credentials`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ newEmail: resetAdminEmail, newPassword: 'AdminResetPassword2026!' }),
+    });
+    assert.equal(resetPassword.status, 200);
+    const oldPasswordLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: initialAdminEmail, password: 'AdminApiPassword2026!' }),
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+    const resetPasswordLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: resetAdminEmail, password: 'AdminResetPassword2026!' }),
+    });
+    assert.equal(resetPasswordLogin.status, 200);
+    const { token: resetAdminToken } = await resetPasswordLogin.json() as { token: string };
+
     const newShopEmployeeCreate = await fetch(`${baseUrl}/users`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${initialAdminToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${resetAdminToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Employé de la nouvelle boutique',
         email: `employee-${Date.now()}@example.mg`,
@@ -246,6 +267,7 @@ test('ST-M01-023: admin invitation creates membership', () => {
   const mem = store.memberships.find((m) => m.userId === inv.userId);
   assert.equal(mem?.status, 'INVITED');
 });
+<<<<<<< HEAD
 
 test('7eme boutique: POST /stores et PUT /stores/:id/publish persistent en base et apparaissent dans /public/snapshot', async () => {
   const server = http.createServer(createApiApp());
@@ -562,3 +584,5 @@ test('7eme boutique: persistance SQLite reelle (Techzone IT Solution initiale pu
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+=======
+>>>>>>> dc1a495 (modif)

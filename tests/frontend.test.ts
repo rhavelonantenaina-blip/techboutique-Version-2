@@ -30,8 +30,16 @@ import { getStoreTheme } from '../frontend/src/lib/storeTheme.ts';
 import { getCategoryThemeVariables, resolvePrimaryCategoryForStore } from '../frontend/src/hooks/useStoreTheme.ts';
 import { buildStoreManagerReply, getStoreManagerProfile } from '../frontend/src/components/StoreManagerChatWidget.tsx';
 
-test('Seed dataset matches exact TechBoutique counts (6 stores, 68 categories, 140 products, 196 variants)', () => {
-  assert.equal(INITIAL_STORES.length, 6);
+test('Seed dataset includes the seven published TechBoutique stores', () => {
+  assert.equal(INITIAL_STORES.length, 7);
+  const techzone = INITIAL_STORES.find((store) => store.id === 'store-techzone-it-solution');
+  assert.ok(techzone);
+  assert.equal(techzone.name, 'Techzone IT Solution');
+  assert.equal(techzone.slug, 'techzone-it-solution');
+  assert.equal(techzone.city, 'Fianarantsoa');
+  assert.equal(techzone.specialty, 'Informatique et solutions numériques');
+  assert.equal(techzone.published, true);
+  assert.equal(techzone.status, 'active');
   assert.equal(INITIAL_CATEGORIES.length, 68);
   assert.equal(INITIAL_PRODUCTS.length, 140);
   assert.equal(INITIAL_VARIANTS.length, 196);

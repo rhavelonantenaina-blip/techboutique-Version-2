@@ -19,6 +19,9 @@ function makeRepository(flushRemoteSync: () => Promise<void>): StoreRepository {
     flushRemoteSync,
     getPublicStaffUser: (id: string) => store.getPublicUserById(id),
     resolveStaffSession: (userId: string, sessionId?: string) => store.resolveStaffSession(userId, sessionId),
+    // These durability tests deliberately isolate session persistence from MFA.
+    getMfaFactor: () => undefined,
+    verifyMfaFactor: () => ({ ok: false, error: 'No MFA factor' }),
   } as unknown as StoreRepository;
 }
 
@@ -43,6 +46,26 @@ test('staff login waits for durable session persistence before succeeding', asyn
 
   assert.equal(flushed, true);
   assert.equal(result.ok, true);
+});
+
+test('privileged staff with verified MFA cannot obtain a session without a TOTP code', async () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const user = store.staffUsers.find((candidate) => candidate.role === 'SUPERADMIN' && candidate.active)!;
+  const { secret } = store.createMfaFactor(user.id);
+  assert.equal(store.verifyMfaFactor(user.id, (await import('../backend/src/legacy/security/totp.ts')).totpNow(secret)).ok, true);
+
+  const repository = makeRepository(async () => {});
+  repository.getMfaFactor = (id: string) => store.getMfaFactor(id);
+  repository.verifyMfaFactor = (id: string, code: string) => store.verifyMfaFactor(id, code);
+  const service = new AuthService(repository);
+
+  const result = await service.login(
+    { email: user.email, password: 'SuperAdmin2026!' },
+    { ipAddress: '127.0.0.1', deviceLabel: 'test' },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.status, 401);
 });
 
 test('staff session verification reads durable state when the process cache is stale', async () => {

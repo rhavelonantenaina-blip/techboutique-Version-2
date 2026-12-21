@@ -75,8 +75,8 @@ export class MessagingController {
   }
 
   @Get('files/:id')
-  file(@Param('id') id: string, @Res() response: Response): void {
-    const resolved = this.messaging.resolveFile(id);
+  file(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Res() response: Response): void {
+    const resolved = this.messaging.resolveFile(request, id);
     if (!resolved) {
       response.status(404).json({ error: 'Fichier introuvable.' });
       return;

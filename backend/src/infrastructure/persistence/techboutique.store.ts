@@ -20,6 +20,7 @@ import {
   wouldCreateCategoryCycle,
 } from '../../../../shared/rules.ts';
 import { buildOtpAuthUrl, generateTotpSecret, verifyTotp } from '../../legacy/security/totp.ts';
+import { decryptApplicationSecret, encryptApplicationSecret } from '../../legacy/security/security.ts';
 import type {
   AfterSalesCase,
   AuditLog,
@@ -564,6 +565,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   // M01 — Seed des vraies boutiques (production, sans démo)
   private seedRealBoutiques(): void {
     const now = new Date().toISOString();
+<<<<<<< HEAD
     const renewalDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const real: Array<{
       name: string;
@@ -663,6 +665,16 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         avgDispatchHours: 3,
         openingHours: 'Lun - Sam',
       },
+=======
+    const real: Array<{ name: string; city: string; phone: string; address: string; description: string; slug: string }> = [
+      { name: 'ModaStyle Fianarantsoa', city: 'Fianarantsoa', phone: '034 73 777 66', address: 'Anjoma Center, Box 12, Fianarantsoa', description: 'Vêtements, chaussures, sacs et accessoires de mode pour hommes, femmes et enfants.', slug: 'modastyle-fianarantsoa' },
+      { name: 'Urban Shoes Analakely', city: 'Antananarivo', phone: '034 00 000 02', address: 'Rue de France, Analakely, Antananarivo', description: 'Baskets, chaussures de ville, sandales et accessoires tendance.', slug: 'urban-shoes-analakely' },
+      { name: 'TechNova Informatique', city: 'Fianarantsoa', phone: '034 00 000 03', address: 'Rue du Commerce, Anjoma, Fianarantsoa', description: 'Ordinateurs, imprimantes, claviers, souris, accessoires informatiques et bureautiques.', slug: 'technova-informatique' },
+      { name: 'InfoConnect Tana', city: 'Antananarivo', phone: '034 00 000 04', address: 'Avenue de l’Indépendance, Analakely, Antananarivo', description: 'Routeurs Wi-Fi, équipements réseau, caméras IP, câbles et accessoires.', slug: 'infoconnect-tana' },
+      { name: 'DigiMedia Store', city: 'Fianarantsoa', phone: '034 00 000 05', address: 'Ambalapaiso, Fianarantsoa', description: 'Livres PDF, ebooks, guides pratiques, supports de formation et documents numériques.', slug: 'digimedia-store' },
+      { name: 'MediaLearn Digital', city: 'Antananarivo', phone: '034 00 000 06', address: 'Ankorondrano, Antananarivo', description: 'Formations vidéo, cours audio, tutoriels, contenus éducatifs et multimédias.', slug: 'medialearn-digital' },
+      { name: 'Techzone IT Solution', city: 'Fianarantsoa', phone: '', address: 'Fianarantsoa, Madagascar', description: 'Solutions informatiques et transformation digitale : développement web et mobile, logiciels de gestion, assistance technique, conseil numérique et intégration de solutions adaptées.', slug: 'techzone-it-solution' },
+>>>>>>> dc1a495 (modif)
     ];
     for (const r of real) {
       let store = this.stores.find((s) => s.slug === r.slug);
@@ -3855,7 +3867,7 @@ this.posSessions = loaded.posSessions;
       id: `mfa-${crypto.randomUUID().slice(0, 8)}`,
       userId,
       type: 'TOTP',
-      secretCiphertext: Buffer.from(secret).toString('base64'),
+      secretCiphertext: encryptApplicationSecret(secret),
       status: 'PENDING',
       createdAt: new Date().toISOString(),
     };
@@ -3867,6 +3879,10 @@ this.posSessions = loaded.posSessions;
   }
 
   private decodeMfaSecret(factor: MfaFactor): string {
+    const decrypted = decryptApplicationSecret(factor.secretCiphertext);
+    if (decrypted) return decrypted;
+    // Compatibility path for legacy Base64 records. A successful verification
+    // rewrites the factor with authenticated encryption below.
     return Buffer.from(factor.secretCiphertext, 'base64').toString('utf8');
   }
 
@@ -3878,6 +3894,9 @@ this.posSessions = loaded.posSessions;
     }
     factor.status = 'VERIFIED';
     factor.verifiedAt = new Date().toISOString();
+    if (!factor.secretCiphertext.startsWith('v1:')) {
+      factor.secretCiphertext = encryptApplicationSecret(this.decodeMfaSecret(factor));
+    }
     this.save();
     return { ok: true, factor: clone(factor) };
   }
@@ -5690,6 +5709,20 @@ this.posSessions = loaded.posSessions;
     return { messages: visible.map((m) => clone(m)), latestAt };
   }
 
+  canStaffAccessAttachment(staffUserId: string, attachmentId: string): boolean {
+    if (!staffUserId || !attachmentId) return false;
+    if (this.staffMessages.some((message) =>
+      message.attachment?.id === attachmentId &&
+      (message.senderId === staffUserId || message.recipientId === staffUserId),
+    )) return true;
+
+    return this.messengerMessages.some((message) => {
+      if (message.attachment?.id !== attachmentId) return false;
+      const conversation = this.messengerConversations.find((item) => item.id === message.conversationId);
+      return conversation?.participants.some((participant) => participant.type === 'staff' && participant.id === staffUserId) ?? false;
+    });
+  }
+
   // --- Push subscriptions (Web Push for new message notifications) ---
 
   /** Returns the push subscriptions held by the actor. */
@@ -6313,6 +6346,52 @@ this.posSessions = loaded.posSessions;
     });
     this.save();
     return { ok: true, invitationToken: token, userId: u.id };
+  }
+
+  updateBoutiqueAdminCredentials(
+    actor: PublicStaffUser,
+    storeId: string,
+    adminId: string,
+    newEmail: unknown,
+    newPassword: unknown,
+  ): { ok: true; user: PublicStaffUser; revokedSessions: number } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN') return { ok: false, error: 'Réservé au superadmin.' };
+
+    const store = this.stores.find((entry) => entry.id === storeId);
+    if (!store) return { ok: false, error: 'Boutique introuvable.' };
+
+    const admin = this.staffUsers.find((entry) => entry.id === adminId);
+    if (!admin || admin.role !== 'ADMIN' || !admin.storeIds.includes(storeId)) {
+      return { ok: false, error: 'Administrateur de cette boutique introuvable.' };
+    }
+
+    const email = String(newEmail ?? '').trim().toLowerCase().slice(0, 160);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return { ok: false, error: 'Nouvelle adresse e-mail invalide.' };
+    }
+    if (this.staffUsers.some((user) => user.id !== admin.id && user.email.toLowerCase() === email)) {
+      return { ok: false, error: 'Cette adresse e-mail est déjà utilisée.' };
+    }
+
+    const password = String(newPassword ?? '');
+    const passwordCheck = validatePasswordStrength(password);
+    if (!passwordCheck.ok) return passwordCheck;
+
+    const emailChanged = admin.email !== email;
+    admin.email = email;
+    admin.passwordHash = hashPassword(password);
+    const revokedSessions = this.revokeAllStaffSessions(admin.id);
+    this.addAudit({
+      entityType: 'user',
+      entityId: admin.id,
+      action: 'boutique.admin_credentials_updated',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: store.id,
+      summary: `${emailChanged ? 'Modification e-mail et réinitialisation' : 'Réinitialisation'} du mot de passe ADMIN ${admin.email} pour ${store.name}`,
+    });
+    this.save();
+    return { ok: true, user: sanitizeUser(admin), revokedSessions };
   }
 
   boutiqueHistory(storeId: string): AuditLog[] {

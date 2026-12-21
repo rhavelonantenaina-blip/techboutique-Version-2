@@ -33,6 +33,29 @@ function getSessionSecret(): string {
   return FALLBACK_SECRET;
 }
 
+/** Encrypts small application secrets at rest using the server session secret. */
+export function encryptApplicationSecret(value: string): string {
+  const key = crypto.createHash('sha256').update(getSessionSecret()).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return `v1:${iv.toString('base64url')}:${cipher.getAuthTag().toString('base64url')}:${ciphertext.toString('base64url')}`;
+}
+
+/** Returns null when the value was encrypted with another key or was tampered with. */
+export function decryptApplicationSecret(value: string): string | null {
+  const parts = value.split(':');
+  if (parts.length !== 4 || parts[0] !== 'v1') return null;
+  try {
+    const key = crypto.createHash('sha256').update(getSessionSecret()).digest();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(parts[1], 'base64url'));
+    decipher.setAuthTag(Buffer.from(parts[2], 'base64url'));
+    return Buffer.concat([decipher.update(Buffer.from(parts[3], 'base64url')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeText(value: unknown, maxLength = 500): string {
   const str = String(value ?? '')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')

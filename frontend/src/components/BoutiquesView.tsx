@@ -91,8 +91,16 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
   const [lifecycle, setLifecycle] = useState('');
   const [selected, setSelected] = useState<Store | null>(null);
   const [history, setHistory] = useState<AuditEntry[]>([]);
+  const [boutiqueAdmins, setBoutiqueAdmins] = useState<PublicStaffUser[]>([]);
+  const [selectedAdminId, setSelectedAdminId] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminEmailConfirmation, setNewAdminEmailConfirmation] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [newAdminPasswordConfirmation, setNewAdminPasswordConfirmation] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
   const [motif, setMotif] = useState('');
   const [aboutDraft, setAboutDraft] = useState({
+    name: '',
     description: '',
     specialty: '',
     city: '',
@@ -128,7 +136,13 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
   const openDetail = async (b: Store) => {
     setSelected(b);
     setMotif('');
+    setSelectedAdminId('');
+    setNewAdminEmail('');
+    setNewAdminEmailConfirmation('');
+    setNewAdminPassword('');
+    setNewAdminPasswordConfirmation('');
     setAboutDraft({
+      name: b.name ?? '',
       description: b.description ?? '',
       specialty: b.specialty ?? '',
       city: b.city ?? '',
@@ -137,10 +151,19 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
       openingHours: b.openingHours ?? '',
     });
     try {
-      const res = await apiRequest<{ history: AuditEntry[] }>(`/platform/boutiques/${b.id}`);
+      const [res, users] = await Promise.all([
+        apiRequest<{ history: AuditEntry[] }>(`/platform/boutiques/${b.id}`),
+        apiRequest<{ users: PublicStaffUser[] }>('/users'),
+      ]);
       setHistory(res.history ?? []);
+      const admins = (users.users ?? []).filter((user) => user.role === 'ADMIN' && user.storeIds.includes(b.id));
+      setBoutiqueAdmins(admins);
+      setSelectedAdminId(admins[0]?.id ?? '');
+      setNewAdminEmail(admins[0]?.email ?? '');
+      setNewAdminEmailConfirmation(admins[0]?.email ?? '');
     } catch {
       setHistory([]);
+      setBoutiqueAdmins([]);
     }
   };
 
@@ -182,6 +205,41 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
       await openDetail(res.boutique);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Transition impossible.');
+    }
+  }
+
+  async function updateAdminCredentials() {
+    if (!selected || !selectedAdminId) {
+      setError('Sélectionnez un ADMIN de la boutique.');
+      return;
+    }
+    if (!newAdminEmail || newAdminEmail !== newAdminEmailConfirmation) {
+      setError('Les deux adresses e-mail doivent être identiques.');
+      return;
+    }
+    if (newAdminPassword.length < 8) {
+      setError('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+      return;
+    }
+    if (newAdminPassword !== newAdminPasswordConfirmation) {
+      setError('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
+    setResettingPassword(true);
+    setError(null);
+    try {
+      const result = await apiRequest<{ revokedSessions: number }>(
+        `/platform/boutiques/${selected.id}/admins/${selectedAdminId}/credentials`,
+        { method: 'PUT', body: JSON.stringify({ newEmail: newAdminEmail, newPassword: newAdminPassword }) },
+      );
+      setNewAdminPassword('');
+      setNewAdminPasswordConfirmation('');
+      setNotice(`Identifiants ADMIN mis à jour. ${result.revokedSessions} session(s) existante(s) ont été fermée(s).`);
+      await openDetail(selected);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Réinitialisation impossible.');
+    } finally {
+      setResettingPassword(false);
     }
   }
 
@@ -278,11 +336,11 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
                 </thead>
                 <tbody>
                   {boutiques.map((b) => (
-                    <tr key={b.id} className="border-t border-slate-100 dark:border-slate-800">
+                    <tr key={b.id} onClick={() => void openDetail(b)} className="cursor-pointer border-t border-slate-100 transition-colors hover:bg-blue-50/60 dark:border-slate-800 dark:hover:bg-slate-800">
                       <td className="px-3 py-2"><p className="font-semibold text-[#0A2540] dark:text-slate-100">{b.name}</p><p className="text-[10px] text-slate-400">{b.city}</p></td>
                       <td className="px-3 py-2 font-mono text-[10px] text-slate-500">{b.code ?? '—'}</td>
                       <td className="px-3 py-2"><span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${LIFECYCLE_STYLES[b.lifecycle ?? 'BROUILLON']}`}>{LIFECYCLE_LABELS[b.lifecycle ?? 'BROUILLON']}</span></td>
-                      <td className="px-3 py-2 text-right"><button type="button" onClick={() => void openDetail(b)} className="text-[11px] font-semibold text-[#2563EB] hover:underline">Détail</button></td>
+                      <td className="px-3 py-2 text-right"><span className="text-[11px] font-semibold text-[#2563EB]">Ouvrir</span></td>
                     </tr>
                   ))}
                   {boutiques.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-slate-400">Aucune boutique.</td></tr>}
@@ -292,12 +350,13 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
               {!selected ? (
-                <p className="text-xs text-slate-400">Sélectionnez une boutique pour modifier sa présentation, gérer son cycle de vie et consulter l’historique.</p>
+                <p className="text-xs text-slate-400">Cliquez sur une boutique pour afficher et modifier ses informations, son ADMIN et son cycle de vie.</p>
               ) : (
                 <div className="space-y-3">
                   <div><h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">{selected.name}</h3><p className="text-[10px] text-slate-400">{selected.code} · {LIFECYCLE_LABELS[selected.lifecycle ?? 'BROUILLON']}</p></div>
                   <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">À propos et coordonnées publiques</p>
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Informations de la boutique</p>
+                    <input value={aboutDraft.name} onChange={(e) => setAboutDraft((draft) => ({ ...draft, name: e.target.value }))} maxLength={180} placeholder="Nom de la boutique" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
                     <input value={aboutDraft.specialty} onChange={(e) => setAboutDraft((draft) => ({ ...draft, specialty: e.target.value }))} maxLength={160} placeholder="Spécialité" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
                     <textarea value={aboutDraft.description} onChange={(e) => setAboutDraft((draft) => ({ ...draft, description: e.target.value }))} maxLength={2000} rows={3} placeholder="À propos de la boutique (2000 caractères maximum)" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
                     <input value={aboutDraft.city} onChange={(e) => setAboutDraft((draft) => ({ ...draft, city: e.target.value }))} maxLength={120} placeholder="Ville" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
@@ -305,6 +364,24 @@ export function BoutiquesView({ staffUser: _staffUser }: BoutiquesViewProps) {
                     <input value={aboutDraft.phone} onChange={(e) => setAboutDraft((draft) => ({ ...draft, phone: e.target.value }))} maxLength={40} placeholder="Téléphone" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
                     <input value={aboutDraft.openingHours} onChange={(e) => setAboutDraft((draft) => ({ ...draft, openingHours: e.target.value }))} maxLength={240} placeholder="Horaires d'ouverture" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
                     <button type="button" onClick={() => void saveBoutiqueAbout()} disabled={savingAbout} className="w-full rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50">{savingAbout ? 'Enregistrement…' : 'Enregistrer les informations'}</button>
+                  </div>
+                  <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/20">
+                    <p className="flex items-center gap-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200"><UserCog className="h-3.5 w-3.5" />Modifier les identifiants ADMIN</p>
+                    {boutiqueAdmins.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">Aucun compte ADMIN n’est rattaché à cette boutique.</p>
+                    ) : (
+                      <>
+                        <select value={selectedAdminId} onChange={(e) => { const id = e.target.value; const admin = boutiqueAdmins.find((entry) => entry.id === id); setSelectedAdminId(id); setNewAdminEmail(admin?.email ?? ''); setNewAdminEmailConfirmation(admin?.email ?? ''); }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800">
+                          {boutiqueAdmins.map((admin) => <option key={admin.id} value={admin.id}>{admin.name} · {admin.email}</option>)}
+                        </select>
+                        <input value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} type="email" autoComplete="email" maxLength={160} placeholder="Nouvel e-mail de connexion" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                        <input value={newAdminEmailConfirmation} onChange={(e) => setNewAdminEmailConfirmation(e.target.value)} type="email" autoComplete="email" maxLength={160} placeholder="Confirmer le nouvel e-mail" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                        <input value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} type="password" autoComplete="new-password" minLength={8} placeholder="Nouveau mot de passe" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                        <input value={newAdminPasswordConfirmation} onChange={(e) => setNewAdminPasswordConfirmation(e.target.value)} type="password" autoComplete="new-password" minLength={8} placeholder="Confirmer le nouveau mot de passe" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+                        <button type="button" onClick={() => void updateAdminCredentials()} disabled={resettingPassword} className="w-full rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50">{resettingPassword ? 'Enregistrement…' : 'Enregistrer e-mail et mot de passe'}</button>
+                        <p className="text-[10px] text-slate-500">Les sessions actives de cet ADMIN seront fermées.</p>
+                      </>
+                    )}
                   </div>
                   <div>
                     <label className="text-[11px] font-semibold text-slate-500">Motif (obligatoire)</label>

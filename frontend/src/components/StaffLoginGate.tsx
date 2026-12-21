@@ -12,6 +12,7 @@ interface StaffLoginGateProps {
 export const StaffLoginGate: React.FC<StaffLoginGateProps> = ({ title, subtitle, onAuthenticated }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +25,7 @@ export const StaffLoginGate: React.FC<StaffLoginGateProps> = ({ title, subtitle,
     try {
       const res = await apiRequest<{ user: PublicStaffUser; token: string }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(mfaCode.trim() ? { mfaCode: mfaCode.trim() } : {}) }),
       });
       setAuthToken(res.token);
       onAuthenticated(res.user);
@@ -172,6 +173,21 @@ export const StaffLoginGate: React.FC<StaffLoginGateProps> = ({ title, subtitle,
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-2 block text-xs font-semibold tracking-tighter text-slate-600 uppercase mb-2">
+                    <Shield className="h-3 w-3 text-[#2563EB]" />
+                    Code MFA <span className="normal-case font-normal">(si activée)</span>
+                  </label>
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    className="w-full rounded-xl border border-[#E2E8F0] bg-[#FAFBFD] px-4 py-3 text-sm tracking-[0.3em] focus:border-[#3B6AF7] focus:outline-none focus:ring-1 focus:ring-[#3B6AF7] transition-colors"
+                  />
                 </div>
 
                 {/* Se souvenir de moi + Mot de passe oublié */}

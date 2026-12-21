@@ -27,7 +27,8 @@ export class MessagingService {
     return { ok: true as const, attachment: result.file.attachment, status: 201 };
   }
 
-  resolveFile(id: string) {
+  resolveFile(request: AuthenticatedRequest, id: string) {
+    if (!this.storeRepository.canStaffAccessAttachment(request.staffUser!.id, id)) return null;
     return attachmentStore.resolve(id);
   }
 

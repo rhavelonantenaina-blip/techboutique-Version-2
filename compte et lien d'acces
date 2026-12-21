@@ -9,8 +9,14 @@ CASHIER	http://localhost:3000/pos ou /caissier	Caisse POS (encaissement uniqueme
 Comptes de test disponibles :
 
 Rôle	Email	Mot de passe
-SUPERADMIN	superadmin@techboutique.mg	SuperAdmin2026! / NouveauMotDePasse2026! 
-ADMIN (TechNova)	admin.technova@techboutique.mg	AdminNova2026!
-ADMIN (ModaStyle)	admin.modastyle@techboutique.mg	AdminModa2026!
+SUPERADMIN	superadmin@techboutique.mg	NouveauMotDePasse2026! 
 MANAGER	manager@techboutique.mg	Manager2026!
-CAISSIER	caissier@techboutique.mg
+CAISSIER	caissier@techboutique.mg Caissier2026!
+
+TechNova Informatique	admin.technova@techboutique.mg	AdminNova2026!
+InfoConnect Tana	admin.infoconnect@techboutique.mg	AdminInfo2026!
+ModaStyle Fianarantsoa	admin.modastyle@techboutique.mg	AdminModa2026!
+Urban Shoes Analakely	admin.urbanshoes@techboutique.mg	AdminUrban2026!
+DigiMedia Store	admin.digimedia@techboutique.mg	AdminDigi2026!
+MediaLearn Digital	admin.medialearn@techboutique.mg	AdminMedia2026!
+Techzone IT Solution  admin.techzone-it-solution@techboutique.mg   Admin2026!

@@ -55,6 +55,15 @@ export class AuthService {
       };
     }
 
+    const mfaFactor = this.storeRepository.getMfaFactor(user.id);
+    const privileged = user.role === 'SUPERADMIN' || user.role === 'ADMIN';
+    if (privileged && mfaFactor && (mfaFactor.status === 'VERIFIED' || mfaFactor.status === 'PENDING')) {
+      const code = String(input.mfaCode ?? '').trim().slice(0, 12);
+      if (!code || !this.storeRepository.verifyMfaFactor(user.id, code).ok) {
+        return { ok: false, status: 401, error: 'Code MFA requis.' };
+      }
+    }
+
     clearLoginFailures(rateKey);
     const session = this.storeRepository.createStaffSession(user, context.deviceLabel, context.ipAddress);
     try {

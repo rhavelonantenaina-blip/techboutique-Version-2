@@ -21,6 +21,7 @@ export const STORE_IMAGES = {
   infoconnect: '/src/assets/images/store_network_infoconnect_1794860620443.jpg',
   digimedia: '/src/assets/images/store_digital_medialearn_1794860621599.jpg',
   medialearn: '/src/assets/images/store_digital_medialearn_1794860621599.jpg',
+  techzone: '/src/assets/images/hero_techzone_marketplace_1794860618996.jpg',
 };
 
 /** Curated product photography: each demo cover matches its product family. */
@@ -256,6 +257,25 @@ export const INITIAL_STORES: Store[] = [
     responseRate: 98,
     avgDispatchHours: 0,
     createdAt: '2026-01-22T08:00:00.000Z',
+  },
+  {
+    id: 'store-techzone-it-solution',
+    slug: 'techzone-it-solution',
+    name: 'Techzone IT Solution',
+    city: 'Fianarantsoa',
+    specialty: 'Informatique et solutions numériques',
+    description: 'Entreprise malgache spécialisée dans les solutions informatiques et la transformation digitale : développement web et mobile, logiciels de gestion, assistance technique, conseil numérique et intégration de solutions adaptées.',
+    status: 'active',
+    image: STORE_IMAGES.techzone,
+    subscriptionPlan: 'entreprise',
+    published: true,
+    address: 'Fianarantsoa, Madagascar',
+    openingHours: 'Sur rendez-vous',
+    coordinatesLabel: 'Fianarantsoa, Madagascar',
+    lat: -21.4536,
+    lng: 47.0857,
+    verified: true,
+    createdAt: '2026-01-25T08:00:00.000Z',
   },
 ];
 

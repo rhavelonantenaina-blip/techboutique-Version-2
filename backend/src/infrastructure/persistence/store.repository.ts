@@ -24,6 +24,14 @@ export class StoreRepository {
     return dbStore.staffUsers.find((user) => user.email.toLowerCase() === email && user.active) ?? null;
   }
 
+  getMfaFactor(userId: string) {
+    return dbStore.getMfaFactor(userId);
+  }
+
+  verifyMfaFactor(userId: string, code: string) {
+    return dbStore.verifyMfaFactor(userId, code);
+  }
+
   createStaffSession(user: StaffUser, deviceLabel: string, ipAddress: string): StaffSessionRecord {
     return dbStore.createStaffSession(user, deviceLabel, ipAddress);
   }
@@ -151,6 +159,10 @@ export class StoreRepository {
 
   getStaffMessagesSnapshot(actor: Parameters<typeof dbStore.getStaffMessagesSnapshot>[0]) {
     return dbStore.getStaffMessagesSnapshot(actor);
+  }
+
+  canStaffAccessAttachment(staffUserId: string, attachmentId: string): boolean {
+    return dbStore.canStaffAccessAttachment(staffUserId, attachmentId);
   }
 
   listPushSubscriptions(actor: Parameters<typeof dbStore.listPushSubscriptions>[0]) {

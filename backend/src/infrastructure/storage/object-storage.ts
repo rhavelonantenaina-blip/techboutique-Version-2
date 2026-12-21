@@ -27,7 +27,7 @@ class LocalDiskStorage implements ObjectStorage {
   }
 }
 
-class S3Storage implements ObjectStorage {
+export class S3Storage implements ObjectStorage {
   constructor(
     private bucket: string,
     private region: string,
@@ -37,32 +37,76 @@ class S3Storage implements ObjectStorage {
   ) {}
   private url(key: string) {
     const base = this.endpoint ?? `https://${this.bucket}.s3.${this.region}.amazonaws.com`;
-    return `${base}/${key}`;
+    const encodedKey = key.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+    return `${base.replace(/\/$/, '')}/${encodedKey}`;
   }
-  private auth() {
-    return 'AWS4-HMAC-SHA256';
+
+  private hmac(key: Buffer | string, value: string): Buffer {
+    return crypto.createHmac('sha256', key).update(value, 'utf8').digest();
   }
+
+  private signedHeaders(method: string, key: string, payload: Buffer, contentType?: string): Record<string, string> {
+    const url = new URL(this.url(key));
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const payloadHash = crypto.createHash('sha256').update(payload).digest('hex');
+    const headers: Record<string, string> = {
+      host: url.host,
+      'x-amz-content-sha256': payloadHash,
+      'x-amz-date': amzDate,
+    };
+    if (contentType) headers['content-type'] = contentType;
+
+    const headerNames = Object.keys(headers).sort();
+    const canonicalHeaders = headerNames.map((name) => `${name}:${headers[name].trim()}\n`).join('');
+    const signedHeaderNames = headerNames.join(';');
+    const canonicalRequest = [
+      method,
+      url.pathname,
+      url.searchParams.toString(),
+      canonicalHeaders,
+      signedHeaderNames,
+      payloadHash,
+    ].join('\n');
+    const credentialScope = `${dateStamp}/${this.region}/s3/aws4_request`;
+    const stringToSign = [
+      'AWS4-HMAC-SHA256',
+      amzDate,
+      credentialScope,
+      crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex'),
+    ].join('\n');
+    const signingKey = this.hmac(
+      this.hmac(
+        this.hmac(this.hmac(`AWS4${this.secretKey}`, dateStamp), this.region),
+        's3',
+      ),
+      'aws4_request',
+    );
+    const signature = this.hmac(signingKey, stringToSign).toString('hex');
+    return {
+      ...headers,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${this.accessKey}/${credentialScope}, SignedHeaders=${signedHeaderNames}, Signature=${signature}`,
+    };
+  }
+
   async put(key: string, data: Buffer, contentType: string): Promise<string> {
     const res = await fetch(this.url(key), {
       method: 'PUT',
-      headers: {
-        'Content-Type': contentType,
-        'x-amz-content-sha256': this.auth(),
-        'x-amz-date': new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z',
-        Authorization: `AWS4-HMAC-SHA256 Credential=${this.accessKey}/${new Date().toISOString().slice(0, 10)}/${this.region}/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=${crypto.createHash('sha256').update(key + data).digest('hex')}`,
-      },
+      headers: this.signedHeaders('PUT', key, data, contentType),
       body: new Uint8Array(data),
     });
     if (!res.ok) throw new Error(`S3 put failed: ${res.status}`);
     return key;
   }
   async get(key: string): Promise<Buffer> {
-    const res = await fetch(this.url(key));
+    const res = await fetch(this.url(key), { headers: this.signedHeaders('GET', key, Buffer.alloc(0)) });
     if (!res.ok) throw new Error(`S3 get failed: ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   }
   async delete(key: string): Promise<void> {
-    await fetch(this.url(key), { method: 'DELETE' });
+    const res = await fetch(this.url(key), { method: 'DELETE', headers: this.signedHeaders('DELETE', key, Buffer.alloc(0)) });
+    if (!res.ok) throw new Error(`S3 delete failed: ${res.status}`);
   }
 }
 

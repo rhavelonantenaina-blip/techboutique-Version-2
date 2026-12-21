@@ -33,7 +33,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     };
     assert.equal(health.ok, true);
     assert.equal(health.databaseMode, 'sqlite-memory');
-    assert.equal(health.stores, 6);
+    assert.equal(health.stores, 7);
     assert.equal(health.categories, 68);
     assert.equal(health.products, 140);
     assert.equal(health.variants, 196);

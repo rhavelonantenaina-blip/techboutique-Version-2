@@ -91,6 +91,21 @@ test('ST-MSG-006: non-participant denied', () => {
   assert.equal(res.ok, false);
 });
 
+test('ST-MSG-006b: a staff attachment is unavailable to a non-participant', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const admin = pub(store, 'ADMIN');
+  const superadmin = pub(store, 'SUPERADMIN');
+  const other = pub(store, 'MANAGER');
+  const sent = store.sendStaffMessage(admin, {
+    recipientId: superadmin.id,
+    body: '',
+    attachment: { id: 'att-private', name: 'private.pdf', type: 'application/pdf', size: 12, url: '/messaging/files/att-private' },
+  });
+  assert.equal(sent.ok, true);
+  assert.equal(store.canStaffAccessAttachment(superadmin.id, 'att-private'), true);
+  assert.equal(store.canStaffAccessAttachment(other.id, 'att-private'), false);
+});
+
 // ST-MSG-007: client can open a complaint conversation with an admin
 test('ST-MSG-007: client complaint conversation', () => {
   const store = new TechBoutiqueStore(':memory:');
