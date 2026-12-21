@@ -1,11 +1,4 @@
-Rôle	URL d'accès	Contenu accessible
-SUPERADMIN	http://localhost:3000/superadmin	Back-office complet (toutes les sections : abonnements, utilisateurs, boutiques, paiements, messagerie, push, etc.)
-SUPERADMIN	http://localhost:3000/admin	Back-office (toutes sections sauf restriction superadmin)
-SUPERADMIN	http://localhost:3000/pos ou /caissier	Caisse POS (ventes, sessions, remboursements)
-ADMIN	http://localhost:3000/admin	Back-office (catalogue, stock, commandes, clients, paramètres, utilisateurs de sa boutique)
-ADMIN	http://localhost:3000/pos ou /caissier	Caisse POS
-MANAGER	http://localhost:3000/pos ou /caissier	Caisse POS
-CASHIER	http://localhost:3000/pos ou /caissier	Caisse POS (encaissement uniquement)
+
 Comptes de test disponibles :
 
 Rôle	Email	Mot de passe
