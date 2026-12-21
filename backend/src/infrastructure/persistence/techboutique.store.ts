@@ -565,7 +565,6 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   // M01 — Seed des vraies boutiques (production, sans démo)
   private seedRealBoutiques(): void {
     const now = new Date().toISOString();
-<<<<<<< HEAD
     const renewalDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const real: Array<{
       name: string;
@@ -665,16 +664,6 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         avgDispatchHours: 3,
         openingHours: 'Lun - Sam',
       },
-=======
-    const real: Array<{ name: string; city: string; phone: string; address: string; description: string; slug: string }> = [
-      { name: 'ModaStyle Fianarantsoa', city: 'Fianarantsoa', phone: '034 73 777 66', address: 'Anjoma Center, Box 12, Fianarantsoa', description: 'Vêtements, chaussures, sacs et accessoires de mode pour hommes, femmes et enfants.', slug: 'modastyle-fianarantsoa' },
-      { name: 'Urban Shoes Analakely', city: 'Antananarivo', phone: '034 00 000 02', address: 'Rue de France, Analakely, Antananarivo', description: 'Baskets, chaussures de ville, sandales et accessoires tendance.', slug: 'urban-shoes-analakely' },
-      { name: 'TechNova Informatique', city: 'Fianarantsoa', phone: '034 00 000 03', address: 'Rue du Commerce, Anjoma, Fianarantsoa', description: 'Ordinateurs, imprimantes, claviers, souris, accessoires informatiques et bureautiques.', slug: 'technova-informatique' },
-      { name: 'InfoConnect Tana', city: 'Antananarivo', phone: '034 00 000 04', address: 'Avenue de l’Indépendance, Analakely, Antananarivo', description: 'Routeurs Wi-Fi, équipements réseau, caméras IP, câbles et accessoires.', slug: 'infoconnect-tana' },
-      { name: 'DigiMedia Store', city: 'Fianarantsoa', phone: '034 00 000 05', address: 'Ambalapaiso, Fianarantsoa', description: 'Livres PDF, ebooks, guides pratiques, supports de formation et documents numériques.', slug: 'digimedia-store' },
-      { name: 'MediaLearn Digital', city: 'Antananarivo', phone: '034 00 000 06', address: 'Ankorondrano, Antananarivo', description: 'Formations vidéo, cours audio, tutoriels, contenus éducatifs et multimédias.', slug: 'medialearn-digital' },
-      { name: 'Techzone IT Solution', city: 'Fianarantsoa', phone: '', address: 'Fianarantsoa, Madagascar', description: 'Solutions informatiques et transformation digitale : développement web et mobile, logiciels de gestion, assistance technique, conseil numérique et intégration de solutions adaptées.', slug: 'techzone-it-solution' },
->>>>>>> dc1a495 (modif)
     ];
     for (const r of real) {
       let store = this.stores.find((s) => s.slug === r.slug);
@@ -2660,10 +2649,17 @@ this.posSessions = loaded.posSessions;
 
   createCategory(actor: PublicStaffUser, input: Partial<Category>): { ok: true; category: Category } | { ok: false; error: string } {
     const name = (input.name ?? '').trim();
-    const code = (input.code ?? '').trim().toUpperCase();
     const slug = slugify(input.slug || name);
-    if (!name || !code || !slug) {
-      return { ok: false, error: 'Nom, code et slug de catégorie obligatoires.' };
+    if (!name || !slug) {
+      return { ok: false, error: 'Nom et slug de catégorie obligatoires.' };
+    }
+    let code = (input.code ?? '').trim().toUpperCase();
+    if (!code) {
+      let next = this.categories.length + 1;
+      do {
+        code = `CAT-${String(next).padStart(3, '0')}`;
+        next += 1;
+      } while (this.categories.some((category) => category.code.toUpperCase() === code));
     }
     if (this.categories.some((c) => c.slug === slug)) {
       return { ok: false, error: `Le slug "${slug}" existe déjà.` };

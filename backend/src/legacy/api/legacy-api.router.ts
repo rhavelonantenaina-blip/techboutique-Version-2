@@ -3387,11 +3387,7 @@ export function createApiRouter() {
     res.json({ boutique: result.store });
   });
 
-<<<<<<< HEAD
-  router.post('/platform/boutiques/:id/transition', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
-    const action = typeof req.body?.action === 'string' ? req.body.action.trim() : '';
-=======
-  router.put('/platform/boutiques/:id/admins/:adminId/credentials', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+  router.put('/platform/boutiques/:id/admins/:adminId/credentials', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.updateBoutiqueAdminCredentials(
       req.staffUser!,
       String(req.params.id),
@@ -3412,9 +3408,8 @@ export function createApiRouter() {
     res.json({ user: result.user, revokedSessions: result.revokedSessions });
   });
 
-  router.post('/platform/boutiques/:id/transition', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
-    const action = String(req.body?.action ?? '');
->>>>>>> dc1a495 (modif)
+  router.post('/platform/boutiques/:id/transition', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+    const action = typeof req.body?.action === 'string' ? req.body.action.trim() : '';
     if (!['activate', 'suspend', 'reactivate', 'archive'].includes(action)) {
       res.status(400).json({ error: 'Action invalide.' });
       return;

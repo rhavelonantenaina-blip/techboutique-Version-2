@@ -42,6 +42,21 @@ test('TC-CAT-001: create root category', () => {
   assert.equal(result.category.status, 'active');
 });
 
+test('TC-CAT-001b: category code is generated when omitted', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const admin = adminForStore(store);
+
+  const result = store.createCategory(admin, {
+    name: 'Catégorie automatique',
+    slug: 'categorie-automatique',
+    parentId: null,
+  });
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.match(result.category.code, /^CAT-\d{3,}$/);
+});
+
 // ============================================================================
 // TC-CAT-002: Create subcategory
 // ============================================================================

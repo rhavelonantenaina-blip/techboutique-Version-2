@@ -267,7 +267,6 @@ test('ST-M01-023: admin invitation creates membership', () => {
   const mem = store.memberships.find((m) => m.userId === inv.userId);
   assert.equal(mem?.status, 'INVITED');
 });
-<<<<<<< HEAD
 
 test('7eme boutique: POST /stores et PUT /stores/:id/publish persistent en base et apparaissent dans /public/snapshot', async () => {
   const server = http.createServer(createApiApp());
@@ -584,5 +583,3 @@ test('7eme boutique: persistance SQLite reelle (Techzone IT Solution initiale pu
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
-=======
->>>>>>> dc1a495 (modif)
