@@ -5249,6 +5249,256 @@ export function createApiRouter() {
     });
   });
 
+  router.get('/reports/sales-analytics', staffAuthGuard, requirePermissions('reports.view'), (req: AuthenticatedRequest, res) => {
+    const actor = req.staffUser!;
+    const isSuperadmin = actor.role === 'SUPERADMIN';
+    const rawDays = Number(req.query.days);
+    const rangeDays = [7, 14, 30, 90].includes(rawDays) ? rawDays : 30;
+    const rawMonths = Number(req.query.months);
+    const rangeMonths = [6, 12].includes(rawMonths) ? rawMonths : 12;
+    const requestedStoreId = typeof req.query.storeId === 'string' && req.query.storeId.trim()
+      ? req.query.storeId.trim()
+      : null;
+
+    if (!isSuperadmin && requestedStoreId && !actor.storeIds.includes(requestedStoreId)) {
+      res.status(403).json({ error: 'Accès refusé à cette boutique.' });
+      return;
+    }
+
+    const allowedStoreIds = isSuperadmin
+      ? (requestedStoreId ? [requestedStoreId] : null)
+      : (requestedStoreId ? [requestedStoreId] : actor.storeIds);
+    const allowedSet = allowedStoreIds ? new Set(allowedStoreIds) : null;
+
+    const getOrderScopedAmount = (order: (typeof dbStore.orders)[number]): number | null => {
+      if (!allowedSet) return order.totalAmount;
+      const allocs = order.storeAllocations.filter((a) => allowedSet.has(a.storeId));
+      if (allocs.length === 0) {
+        if (order.boutiqueId && allowedSet.has(order.boutiqueId)) return order.totalAmount;
+        return null;
+      }
+      return allocs.reduce((sum, a) => sum + (a.subtotal ?? 0), 0);
+    };
+
+    const scopedOrders: Array<{ order: (typeof dbStore.orders)[number]; amount: number }> = [];
+    for (const order of dbStore.orders) {
+      const amount = getOrderScopedAmount(order);
+      if (amount !== null) scopedOrders.push({ order, amount });
+    }
+
+    const toDateKey = (date: Date) => {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+    const toMonthKey = (date: Date) => {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      return `${y}-${m}`;
+    };
+
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    // Build daily buckets for the requested window
+    const dailyBuckets: Array<{
+      dateKey: string;
+      label: string;
+      fullLabel: string;
+      revenue: number;
+      grossTotal: number;
+      ordersCount: number;
+      paidCount: number;
+    }> = [];
+    const dailyMap = new Map<string, (typeof dailyBuckets)[number]>();
+    for (let offset = rangeDays - 1; offset >= 0; offset--) {
+      const d = new Date(todayStart);
+      d.setDate(todayStart.getDate() - offset);
+      const dateKey = toDateKey(d);
+      const shortLabel = d
+        .toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })
+        .replace('.', '');
+      const fullLabel = d.toLocaleDateString('fr-FR', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      });
+      const bucket = {
+        dateKey,
+        label: shortLabel,
+        fullLabel: fullLabel.charAt(0).toUpperCase() + fullLabel.slice(1),
+        revenue: 0,
+        grossTotal: 0,
+        ordersCount: 0,
+        paidCount: 0,
+      };
+      dailyBuckets.push(bucket);
+      dailyMap.set(dateKey, bucket);
+    }
+
+    // Build monthly buckets for the requested window
+    const monthlyBuckets: Array<{
+      monthKey: string;
+      label: string;
+      fullLabel: string;
+      revenue: number;
+      grossTotal: number;
+      ordersCount: number;
+      paidCount: number;
+    }> = [];
+    const monthlyMap = new Map<string, (typeof monthlyBuckets)[number]>();
+    for (let offset = rangeMonths - 1; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const monthKey = toMonthKey(d);
+      const shortMonth = d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+      const label = shortMonth.charAt(0).toUpperCase() + shortMonth.slice(1);
+      const fullLabel = d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+      const bucket = {
+        monthKey,
+        label,
+        fullLabel: fullLabel.charAt(0).toUpperCase() + fullLabel.slice(1),
+        revenue: 0,
+        grossTotal: 0,
+        ordersCount: 0,
+        paidCount: 0,
+      };
+      monthlyBuckets.push(bucket);
+      monthlyMap.set(monthKey, bucket);
+    }
+
+    const windowStart = new Date(todayStart);
+    windowStart.setDate(todayStart.getDate() - (rangeDays - 1));
+    const prevWindowStart = new Date(windowStart);
+    prevWindowStart.setDate(windowStart.getDate() - rangeDays);
+
+    let totalRevenue = 0;
+    let paidOrdersCount = 0;
+    let totalOrdersCount = 0;
+    let pendingOrdersCount = 0;
+    let cancelledOrdersCount = 0;
+    let prevRevenue = 0;
+
+    const storeTotals = new Map<string, { storeId: string; storeName: string; revenue: number; ordersCount: number }>();
+    const channelTotals = new Map<'marketplace' | 'pos' | 'b2b', { revenue: number; ordersCount: number }>([
+      ['marketplace', { revenue: 0, ordersCount: 0 }],
+      ['pos', { revenue: 0, ordersCount: 0 }],
+      ['b2b', { revenue: 0, ordersCount: 0 }],
+    ]);
+
+    for (const { order, amount } of scopedOrders) {
+      const dt = new Date(order.createdAt);
+      const validDate = Number.isFinite(dt.getTime());
+      const isPaid = order.paymentStatus === 'paid';
+      const isCancelled = order.status === 'cancelled' || order.status === 'refunded';
+      const isPending = order.status === 'pending' || order.status === 'preparing' || order.status === 'confirmed';
+
+      totalOrdersCount += 1;
+      if (isCancelled) cancelledOrdersCount += 1;
+      if (isPending) pendingOrdersCount += 1;
+      if (isPaid) {
+        totalRevenue += amount;
+        paidOrdersCount += 1;
+      }
+
+      if (validDate) {
+        const dayBucket = dailyMap.get(toDateKey(dt));
+        if (dayBucket) {
+          dayBucket.ordersCount += 1;
+          if (!isCancelled) dayBucket.grossTotal += amount;
+          if (isPaid) {
+            dayBucket.revenue += amount;
+            dayBucket.paidCount += 1;
+          }
+        }
+        const monthBucket = monthlyMap.get(toMonthKey(dt));
+        if (monthBucket) {
+          monthBucket.ordersCount += 1;
+          if (!isCancelled) monthBucket.grossTotal += amount;
+          if (isPaid) {
+            monthBucket.revenue += amount;
+            monthBucket.paidCount += 1;
+          }
+        }
+        if (isPaid && dt >= prevWindowStart && dt < windowStart) {
+          prevRevenue += amount;
+        }
+      }
+
+      if (!isCancelled) {
+        const ch = (order.source === 'pos' || order.source === 'b2b') ? order.source : 'marketplace';
+        const chEntry = channelTotals.get(ch)!;
+        chEntry.ordersCount += 1;
+        if (isPaid) chEntry.revenue += amount;
+
+        const allocs = allowedSet
+          ? order.storeAllocations.filter((a) => allowedSet.has(a.storeId))
+          : order.storeAllocations;
+        for (const alloc of allocs) {
+          const store = dbStore.stores.find((s) => s.id === alloc.storeId);
+          const entry = storeTotals.get(alloc.storeId) ?? {
+            storeId: alloc.storeId,
+            storeName: store?.name ?? alloc.storeName ?? 'Boutique',
+            revenue: 0,
+            ordersCount: 0,
+          };
+          entry.ordersCount += 1;
+          if (isPaid) entry.revenue += alloc.subtotal ?? 0;
+          storeTotals.set(alloc.storeId, entry);
+        }
+      }
+    }
+
+    const currentPeriodRevenue = dailyBuckets.reduce((sum, b) => sum + b.revenue, 0);
+    const revenueGrowthPct = prevRevenue > 0
+      ? Number((((currentPeriodRevenue - prevRevenue) / prevRevenue) * 100).toFixed(1))
+      : null;
+    const validDenominator = Math.max(0, totalOrdersCount - cancelledOrdersCount);
+    const conversionPaidRate = validDenominator > 0
+      ? Math.round((paidOrdersCount / validDenominator) * 100)
+      : 0;
+    const avgBasket = paidOrdersCount > 0 ? Math.round(totalRevenue / paidOrdersCount) : 0;
+
+    const channelLabels: Record<'marketplace' | 'pos' | 'b2b', string> = {
+      marketplace: 'Marketplace',
+      pos: 'Caisse (POS)',
+      b2b: 'B2B / Devis',
+    };
+
+    const availableStores = dbStore.stores
+      .filter((s) => isSuperadmin || actor.storeIds.includes(s.id))
+      .map((s) => ({ id: s.id, name: s.name }));
+
+    res.json({
+      rangeDays,
+      rangeMonths,
+      storeId: requestedStoreId,
+      summary: {
+        totalRevenue,
+        paidOrdersCount,
+        totalOrdersCount,
+        pendingOrdersCount,
+        cancelledOrdersCount,
+        avgBasket,
+        conversionPaidRate,
+        revenueGrowthPct,
+      },
+      daily: dailyBuckets,
+      monthly: monthlyBuckets,
+      byStore: Array.from(storeTotals.values())
+        .sort((a, b) => b.revenue - a.revenue || b.ordersCount - a.ordersCount)
+        .slice(0, 6),
+      byChannel: Array.from(channelTotals.entries()).map(([channel, val]) => ({
+        channel,
+        label: channelLabels[channel],
+        revenue: val.revenue,
+        ordersCount: val.ordersCount,
+      })),
+      availableStores,
+    });
+  });
+
   // =========================================================================
   // PROMOTIONS CALENDAR & FLASH SALES (Admin / Superadmin / Manager view)
   // =========================================================================

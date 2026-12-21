@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Activity,
+  AlertTriangle,
   ArrowRight,
   BarChart3,
   Box,
@@ -17,6 +18,9 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Folder,
+  Home,
+  LayoutGrid,
   Trash2,
   Upload,
   Edit as EditIcon,
@@ -32,12 +36,15 @@ import {
   Receipt,
   RefreshCw,
   Ruler,
+  Scale,
   Search,
   Settings,
   Shield,
   ShoppingBag,
   ShoppingCart,
   Store as StoreIcon,
+  Tag,
+  TrendingUp,
   Users,
   UploadCloud,
   X,
@@ -91,6 +98,7 @@ import { ImportExportSection } from './ImportExportSection.tsx';
 import { SalesChannelsSection } from './SalesChannelsSection.tsx';
 import { getStoredStaffToken } from '../lib/api.ts';
 import { BackOfficeDashboard } from './BackOfficeDashboard.tsx';
+import { SalesAnalyticsDashboard } from './SalesAnalyticsDashboard.tsx';
 import { ContextSwitcher } from './ContextSwitcher.tsx';
 import { MessengerView } from './MessengerView.tsx';
 import { RolesPermissionsView } from './RolesPermissionsView.tsx';
@@ -120,6 +128,7 @@ interface BackOfficeViewProps {
 
 type ModuleId =
   | 'dashboard'
+  | 'analytics'
   | 'catalogue'
   | 'categories'
   | 'attributes'
@@ -338,19 +347,23 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     const items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; isSuperadmin?: boolean; children?: { id: string; label: string; icon: React.ComponentType<{ className?: string }> }[] }[] = [
       { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3 },
     ];
+    if (hasPermission(staffUser, 'reports.view')) {
+      items.push({ id: 'analytics', label: 'Analytique', icon: TrendingUp });
+    }
 
     // ---- Groupe Catalogue & Produit (ADMIN / MANAGER / STOCK_KEEPER) ----
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'catalog.view')) {
       items.push({
         id: 'catalogue',
-        label: 'Catalogue & Produit',
-        icon: Package,
+        label: 'Catalogue & produits',
+        icon: Layers,
         children: [
-          { id: 'categories', label: 'Catégories', icon: FolderTree },
-          { id: 'attributes', label: 'Attributs', icon: Layers },
-          { id: 'units', label: 'Unités', icon: Ruler },
+          { id: 'catalogue', label: "Vue d'ensemble", icon: LayoutGrid },
+          { id: 'products', label: 'Produits & variantes', icon: Box },
+          { id: 'categories', label: 'Catégories', icon: Folder },
+          { id: 'attributes', label: 'Attributs', icon: Tag },
+          { id: 'units', label: 'Unités', icon: Scale },
           { id: 'ranges', label: 'Gammes', icon: Layers },
-          { id: 'products', label: 'Produits & Variantes', icon: Box },
         ],
       });
     }
@@ -425,7 +438,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   }, [moduleSearch, navItems]);
 
   const GROUP_OF: Record<string, string> = {
-    dashboard: 'Pilotage',
+    dashboard: 'Pilotage', analytics: 'Pilotage',
     catalogue: 'Catalogue & Produit', categories: 'Catalogue & Produit', attributes: 'Catalogue & Produit', units: 'Catalogue & Produit', ranges: 'Catalogue & Produit', products: 'Catalogue & Produit', import_export: 'Catalogue & Produit', sales_channels: 'Catalogue & Produit', medias: 'Catalogue & Produit',
     facturation: 'Facturation SaaS', factures: 'Facturation SaaS', paiements: 'Facturation SaaS', avoirs: 'Facturation SaaS', abonnement: 'Facturation SaaS', subscriptions: 'Facturation SaaS',
     messenger: 'Profil', maboutique: 'Profil', parametres: 'Profil',
@@ -637,42 +650,53 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-1" aria-label="Navigation du back-office">
         {sidebarItems.map((item) => {
           const Icon = item.icon;
+          const hasChildren = Boolean(item.children && item.children.length > 0);
           const isChildActive = Boolean(item.children?.some((child) => activeModule === child.id));
           const isActive = activeModule === item.id || isChildActive;
           return (
-            <div key={item.id} className="space-y-0.5">
+            <div
+              key={item.id}
+              className={hasChildren && isActive ? 'rounded-xl bg-[#112242] p-1 space-y-1' : 'space-y-0.5'}
+            >
               <button
                 type="button"
                 onClick={() => {
                   setActiveModule(item.id as ModuleId);
-                  onNavigate?.();
+                  if (!hasChildren) onNavigate?.();
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition-colors duration-150 ${
-                  isActive
-                    ? 'bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.35)]'
-                    : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                  hasChildren && isActive
+                    ? 'bg-[#1B335E] text-white'
+                    : isActive
+                      ? 'bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.35)]'
+                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {hasChildren && (
+                  isActive
+                    ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                    : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                )}
               </button>
-              {item.children && isActive && (
-                <div className="ml-5 space-y-0.5 py-1 pl-3 border-l border-white/15">
-                  {item.children.map((child) => {
+              {hasChildren && isActive && (
+                <div className="space-y-0.5 px-1 pb-1">
+                  {item.children!.map((child) => {
                     const CIcon = child.icon;
                     const childActive = activeModule === child.id;
                     return (
                       <button
-                        key={child.id}
+                        key={`${item.id}-${child.id}`}
                         type="button"
                         onClick={() => {
                           setActiveModule(child.id as ModuleId);
                           onNavigate?.();
                         }}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] font-medium transition-colors ${
                           childActive
-                            ? 'bg-white/12 text-white'
-                            : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
+                            ? 'bg-[#2563EB] text-white shadow-[0_4px_14px_rgba(37,99,235,0.35)]'
+                            : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
                         }`}
                       >
                         <CIcon className="h-3.5 w-3.5 shrink-0" />
@@ -941,11 +965,16 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               />
             )}
 
+            {activeModule === 'analytics' && hasPermission(staffUser, 'reports.view') && (
+              <SalesAnalyticsDashboard />
+            )}
+
             {activeModule === 'catalogue' && (
               <CatalogueOverviewSection
                 snapshot={snapshot}
                 products={products}
                 categories={categories}
+                stock={stock}
                 onSelectModule={(module) => setActiveModule(module as ModuleId)}
               />
             )}
@@ -4008,67 +4037,203 @@ const CatalogueOverviewSection: React.FC<{
   snapshot: CatalogSnapshot | null;
   products: Product[];
   categories: Category[];
+  stock: StockRecord[];
   onSelectModule: (m: ModuleId) => void;
-}> = ({ snapshot, products, categories, onSelectModule }) => {
+}> = ({ snapshot, products, categories, stock, onSelectModule }) => {
   const totalProducts = products.length;
   const totalCategories = categories.length;
-  const totalVariants = (snapshot?.variants ?? []).length;
-  const lowStock = (snapshot?.stock ?? []).filter((s) => s.available <= 5).length;
-  const outOfStock = (snapshot?.stock ?? []).filter((s) => s.available === 0).length;
+  const totalAttributes = useMemo(() => {
+    const keys = new Set<string>();
+    for (const cat of categories) {
+      for (const attr of cat.attributes ?? []) {
+        const key = (attr.key || attr.label || '').trim().toLowerCase();
+        if (key) keys.add(key);
+      }
+    }
+    return keys.size;
+  }, [categories]);
+  const stockRecords = stock.length > 0 ? stock : (snapshot?.stock ?? []);
+  const lowStock = stockRecords.filter((s) => s.available < s.alertThreshold).length;
+
+  const moduleCards: {
+    id: ModuleId;
+    label: string;
+    subtitle: string;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+    tileClass: string;
+  }[] = [
+    {
+      id: 'products',
+      label: 'Produits & variantes',
+      subtitle: 'Gérer les articles',
+      icon: Box,
+      tileClass: 'bg-[#EDF3FF] text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400',
+    },
+    {
+      id: 'categories',
+      label: 'Catégories',
+      subtitle: 'Organiser le catalogue',
+      icon: Folder,
+      tileClass: 'bg-[#F3ECFF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-400',
+    },
+    {
+      id: 'attributes',
+      label: 'Attributs',
+      subtitle: 'Définir les caractéristiques',
+      icon: Tag,
+      tileClass: 'bg-[#ECF6FF] text-[#2563EB] dark:bg-sky-950/60 dark:text-sky-400',
+    },
+    {
+      id: 'units',
+      label: 'Unités',
+      subtitle: 'Gérer les unités',
+      icon: Scale,
+      tileClass: 'bg-[#F3ECFF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-400',
+    },
+    {
+      id: 'ranges',
+      label: 'Gammes',
+      subtitle: 'Regrouper les produits',
+      icon: Layers,
+      tileClass: 'bg-[#EDF3FF] text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400',
+    },
+  ];
+
+  const kpiCards: {
+    id: ModuleId;
+    label: string;
+    value: number;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+    iconClass: string;
+  }[] = [
+    {
+      id: 'products',
+      label: 'Produits',
+      value: totalProducts,
+      icon: Box,
+      iconClass: 'bg-[#EDF3FF] text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400',
+    },
+    {
+      id: 'categories',
+      label: 'Catégories',
+      value: totalCategories,
+      icon: Folder,
+      iconClass: 'bg-[#F3ECFF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-400',
+    },
+    {
+      id: 'attributes',
+      label: 'Attributs',
+      value: totalAttributes,
+      icon: Tag,
+      iconClass: 'bg-[#ECF6FF] text-[#2563EB] dark:bg-sky-950/60 dark:text-sky-400',
+    },
+    {
+      id: 'stock',
+      label: 'Stock faible',
+      value: lowStock,
+      icon: AlertTriangle,
+      iconClass:
+        lowStock > 0
+          ? 'bg-[#FFF3EB] text-[#EA580C] dark:bg-orange-950/60 dark:text-orange-400'
+          : 'bg-[#F3ECFF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-400',
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-[#0A2540] dark:text-white">Catalogue &amp; Produit</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Gestion centralisée de vos catégories, attributs, unités, gammes et produits.
-        </p>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Produits', value: totalProducts, icon: Box, color: 'from-blue-500 to-cyan-500', text: 'text-blue-600 dark:text-blue-400' },
-          { label: 'Catégories', value: totalCategories, icon: FolderTree, color: 'from-purple-500 to-pink-500', text: 'text-purple-600 dark:text-purple-400' },
-          { label: 'Variantes', value: totalVariants, icon: Layers, color: 'from-indigo-500 to-blue-500', text: 'text-indigo-600 dark:text-indigo-400' },
-          { label: 'Stock faible', value: lowStock, icon: Activity, color: lowStock > 0 ? 'from-amber-500 to-orange-500' : 'from-emerald-500 to-teal-500', text: lowStock > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400' },
-        ].map((card) => (
-          <div key={card.label} className="rounded-3xl bg-white p-5 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all group relative overflow-hidden">
-            <div className="absolute right-4 top-4 opacity-20 group-hover:opacity-40 transition-opacity">
-              <card.icon className="h-8 w-8" />
-            </div>
-            <div className="relative z-10 flex items-center justify-between mb-4">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{card.label}</p>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[linear-gradient(135deg,_var(--tb-gradient-start,_#8b5cf6)_0%,_var(--tb-gradient-end,_#ec4899)_100%)] shadow-md">
-                <card.icon className="h-4.5 w-4.5 text-white" />
-              </div>
-            </div>
-            <div className="text-3xl font-bold {card.text} bg-clip-text text-transparent">{card.value}</div>
-            <div className="mt-2 h-1 w-8 rounded-full bg-[linear-gradient(135deg,_var(--tb-gradient-start,_#8b5cf6)_0%,_var(--tb-gradient-end,_#ec4899)_100%)] opacity-60" />
+      {/* Breadcrumb */}
+      <nav aria-label="Fil d'Ariane" className="flex flex-wrap items-center gap-2 text-xs sm:text-[13px] text-slate-500 dark:text-slate-400">
+        <button
+          type="button"
+          onClick={() => onSelectModule('dashboard')}
+          aria-label="Accueil tableau de bord"
+          className="inline-flex items-center hover:text-[#2563EB] transition-colors"
+        >
+          <Home className="h-4 w-4" />
+        </button>
+        <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+        <span className="font-semibold text-[#2563EB] dark:text-blue-400">Catalogue &amp; produits</span>
+        <span className="text-slate-400" aria-hidden="true">/</span>
+        <span className="font-medium text-slate-700 dark:text-slate-300">Vue d&apos;ensemble</span>
+      </nav>
+
+      {/* Header row */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-[#E9EEFD] text-[#2563EB] dark:bg-indigo-950/60 dark:text-indigo-400">
+            <Layers className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.85} />
           </div>
-        ))}
+          <div className="min-w-0">
+            <h2 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-[#0B162C] dark:text-white">
+              Catalogue &amp; produits
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+              Gérez les éléments de votre catalogue
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onSelectModule('products')}
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-colors hover:bg-[#1D4ED8]"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Ajouter un produit</span>
+        </button>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {[
-          { id: 'categories', label: 'Catégories', icon: FolderTree, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950/30' },
-          { id: 'attributes', label: 'Attributs', icon: Layers, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950/30' },
-          { id: 'units', label: 'Unités', icon: Ruler, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
-          { id: 'ranges', label: 'Gammes', icon: Layers, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950/30' },
-          { id: 'products', label: 'Produits & Variantes', icon: Box, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30' },
-        ].map((item) => {
+
+      {/* Module navigation cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
+        {moduleCards.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => onSelectModule(item.id as ModuleId)}
-              className={`tb-dash-card p-4 flex items-center gap-4 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 transition-all cursor-pointer group relative overflow-hidden rounded-3xl ${item.bg}`}
+              onClick={() => onSelectModule(item.id)}
+              className="group flex items-center justify-between gap-4 rounded-2xl border border-[#E4E9F4] bg-white p-5 text-left shadow-[0_4px_18px_rgba(15,23,42,0.035)] transition-all duration-150 hover:border-[#C7D7FE] hover:shadow-[0_8px_24px_rgba(37,99,235,0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:border-slate-800 dark:bg-[#0F1A2E]"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white shadow-sm group-hover:scale-105 transition-transform">
-                <Icon className="h-5 w-5 {item.color}" />
+              <div className="flex items-center gap-4 min-w-0">
+                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 group-hover:scale-105 ${item.tileClass}`}>
+                  <Icon className="h-6 w-6" strokeWidth={1.8} />
+                </span>
+                <div className="min-w-0">
+                  <span className="block truncate font-display text-[15px] font-bold text-[#0B162C] dark:text-white">
+                    {item.label}
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs sm:text-[13px] text-slate-500 dark:text-slate-400">
+                    {item.subtitle}
+                  </span>
+                </div>
               </div>
-              <div className="flex-1">
-                <span className="block text-sm font-medium {item.color}">{item.label}</span>
-                <span className="block text-[10px] text-slate-400 mt-0.5">Gérer les {item.label.toLowerCase()}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#2563EB] dark:text-slate-500" />
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Bottom KPI summary cards */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 sm:gap-5">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.label}
+              type="button"
+              onClick={() => onSelectModule(card.id)}
+              className="group flex items-center gap-3.5 rounded-2xl border border-[#E4E9F4] bg-white p-4 sm:p-5 text-left shadow-[0_4px_18px_rgba(15,23,42,0.035)] transition-all duration-150 hover:border-[#C7D7FE] hover:shadow-[0_8px_24px_rgba(37,99,235,0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:border-slate-800 dark:bg-[#0F1A2E]"
+            >
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${card.iconClass}`}>
+                <Icon className="h-5 w-5" strokeWidth={1.85} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs sm:text-[13px] font-medium text-slate-500 dark:text-slate-400">
+                  {card.label}
+                </p>
+                <p className="mt-0.5 font-display text-xl sm:text-[22px] font-bold tracking-tight tabular-nums text-[#0B162C] dark:text-white">
+                  {card.value}
+                </p>
               </div>
-              <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-[#0A2540] dark:group-hover:text-white transition-colors" />
             </button>
           );
         })}

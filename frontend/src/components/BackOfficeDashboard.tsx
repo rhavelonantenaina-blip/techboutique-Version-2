@@ -24,6 +24,7 @@ import type {
   SubscriptionRecord,
 } from '../../../shared/types.ts';
 import { formatAriary, hasPermission } from '../../../shared/rules.ts';
+import { SalesAnalyticsDashboard } from './SalesAnalyticsDashboard.tsx';
 
 interface BackOfficeDashboardProps {
   staffUser: PublicStaffUser;
@@ -390,6 +391,14 @@ export function BackOfficeDashboard({
             onClick={canViewCatalog ? () => onSelectModule('products') : undefined}
           />
         </div>
+      )}
+
+      {/* Row 1.5 : Recharts Sales Evolution (Daily / Monthly) */}
+      {canViewReports && (
+        <SalesAnalyticsDashboard
+          compact
+          onOpenFullView={() => onSelectModule('analytics')}
+        />
       )}
 
       {/* Row 2 : 2-Column Analytics Panels */}
