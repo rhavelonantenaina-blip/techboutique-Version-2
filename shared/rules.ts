@@ -13,6 +13,7 @@ import type {
   DeliveryMethod,
   DeliveryVehicle,
   EnrichedProduct,
+  Order,
   Permission,
   Product,
   ProductVariant,
@@ -2095,3 +2096,73 @@ export function processApprovalDecision(params: {
     isFinal,
   };
 }
+
+export const INVOICE_ACCEPTED_ORDER_STATUSES: ReadonlyArray<Order['status']> = [
+  'confirmed',
+  'preparing',
+  'ready',
+  'completed',
+];
+
+export const INVOICE_ACCEPTED_PAYMENT_STATUSES: ReadonlyArray<Order['paymentStatus']> = [
+  'paid',
+  'partial',
+];
+
+export interface InvoicePrintEligibility {
+  allowed: boolean;
+  reason?: string;
+}
+
+/**
+ * Determines whether a customer or staff member is allowed to print/download
+ * the official invoice for an order: BOTH the order and the payment must be accepted.
+ */
+export function getInvoicePrintEligibility(
+  order?: Pick<Order, 'status' | 'paymentStatus'> | null,
+): InvoicePrintEligibility {
+  if (!order) {
+    return { allowed: false, reason: 'Commande introuvable.' };
+  }
+  if (order.status === 'cancelled' || order.status === 'refunded') {
+    return {
+      allowed: false,
+      reason: 'La facture n’est pas imprimable pour une commande annulée ou remboursée.',
+    };
+  }
+  if (order.paymentStatus === 'refunded') {
+    return {
+      allowed: false,
+      reason: 'La facture n’est plus imprimable après remboursement du paiement.',
+    };
+  }
+  const orderAccepted = INVOICE_ACCEPTED_ORDER_STATUSES.includes(order.status);
+  const paymentAccepted = INVOICE_ACCEPTED_PAYMENT_STATUSES.includes(order.paymentStatus);
+
+  if (!orderAccepted && !paymentAccepted) {
+    return {
+      allowed: false,
+      reason: 'La facture sera imprimable dès que la commande et le paiement seront acceptés.',
+    };
+  }
+  if (!orderAccepted) {
+    return {
+      allowed: false,
+      reason: 'La commande doit être acceptée par la boutique avant de pouvoir imprimer la facture.',
+    };
+  }
+  if (!paymentAccepted) {
+    return {
+      allowed: false,
+      reason: 'Le paiement doit être accepté et confirmé avant de pouvoir imprimer la facture.',
+    };
+  }
+  return { allowed: true };
+}
+
+export function canPrintOrderInvoice(
+  order?: Pick<Order, 'status' | 'paymentStatus'> | null,
+): boolean {
+  return getInvoicePrintEligibility(order).allowed;
+}
+

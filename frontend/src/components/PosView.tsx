@@ -4,6 +4,7 @@ import {
   CreditCard,
   Minus,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   RotateCcw,
@@ -17,7 +18,13 @@ import {
   Wallet,
   WifiOff,
 } from 'lucide-react';
-import { formatAriary, getVariantAvailableStock, hasPermission, searchCatalog } from '../../../shared/rules.ts';
+import {
+  canPrintOrderInvoice,
+  formatAriary,
+  getVariantAvailableStock,
+  hasPermission,
+  searchCatalog,
+} from '../../../shared/rules.ts';
 import type {
   CatalogSnapshot,
   Customer,
@@ -32,6 +39,8 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus.ts';
 import { apiRequest } from '../lib/api.ts';
 import { enqueueSale, registerOfflineAutoSync } from '../lib/posOfflineQueue.ts';
 import { StaffLoginGate } from './StaffLoginGate.tsx';
+import { MobileMoneyReviewsPanel } from './MobileMoneyReviewsPanel.tsx';
+import { PrintableInvoiceModal } from './PrintableInvoiceModal.tsx';
 
 interface PosViewProps {
   snapshot: CatalogSnapshot;
@@ -103,6 +112,8 @@ export const PosView: React.FC<PosViewProps> = ({
   const [showQuickCust, setShowQuickCust] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [lastPrintableOrder, setLastPrintableOrder] = useState<Order | null>(null);
+  const [invoiceModalOrder, setInvoiceModalOrder] = useState<Order | null>(null);
   const isOnline = useOnlineStatus();
 
   const authorizedStores = useMemo(() => {
@@ -312,6 +323,7 @@ export const PosView: React.FC<PosViewProps> = ({
         body: JSON.stringify(sale),
       });
       setCart([]);
+      setLastPrintableOrder(canPrintOrderInvoice(res.order) ? res.order : null);
       await Promise.all([loadPosData(), onRefreshSnapshot()]);
       setNotice({
         type: 'ok',
@@ -753,6 +765,22 @@ export const PosView: React.FC<PosViewProps> = ({
               >
                 {!isOnline ? 'Vente bloquée (hors-ligne)' : 'Encaisser la vente'}
               </button>
+
+              {lastPrintableOrder && canPrintOrderInvoice(lastPrintableOrder) && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
+                  <span>
+                    Facture prête pour <strong className="font-mono">{lastPrintableOrder.orderNumber}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceModalOrder(lastPrintableOrder)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 font-semibold text-white hover:bg-[#1D4ED8]"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Imprimer facture
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Recent POS Tickets with Return/Refund */}
@@ -765,7 +793,7 @@ export const PosView: React.FC<PosViewProps> = ({
                   {recentOrders.map((ord) => (
                     <div
                       key={ord.id}
-                      className="flex items-center justify-between border-b border-[#E8EDF5] pb-2.5 text-xs last:border-b-0 dark:border-slate-800"
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EDF5] pb-2.5 text-xs last:border-b-0 dark:border-slate-800"
                     >
                       <div>
                         <span className="font-mono font-bold text-[#0A2540] dark:text-slate-100">{ord.orderNumber}</span>
@@ -775,6 +803,17 @@ export const PosView: React.FC<PosViewProps> = ({
                         <span className="font-bold tabular-nums text-[#16A34A] dark:text-emerald-400">
                           {formatAriary(ord.totalAmount)}
                         </span>
+                        {canPrintOrderInvoice(ord) && (
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceModalOrder(ord)}
+                            title="Imprimer la facture"
+                            className="inline-flex items-center gap-1 rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-medium text-[#2563EB] transition-colors hover:bg-[#DBEAFE]"
+                          >
+                            <Printer className="h-3 w-3" />
+                            Facture
+                          </button>
+                        )}
                         {ord.status !== 'refunded' ? (
                           <button
                             type="button"
@@ -796,9 +835,28 @@ export const PosView: React.FC<PosViewProps> = ({
                 </div>
               )}
             </div>
+
+            {staffUser && hasPermission(staffUser, 'payment.verify') && (
+              <MobileMoneyReviewsPanel
+                stores={snapshot.stores}
+                orders={recentOrders}
+                compact
+                onPaymentChanged={async () => {
+                  await Promise.all([loadPosData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setNotice}
+              />
+            )}
           </div>
         </div>
       </div>
+
+      {invoiceModalOrder && (
+        <PrintableInvoiceModal
+          order={invoiceModalOrder}
+          onClose={() => setInvoiceModalOrder(null)}
+        />
+      )}
     </div>
   );
 };

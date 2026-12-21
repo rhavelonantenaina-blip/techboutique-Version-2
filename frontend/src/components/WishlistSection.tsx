@@ -471,12 +471,18 @@ export const WishlistSection: React.FC<WishlistSectionProps> = ({
                   onClick={() => onNavigate(`/boutique/${s.slug}`)}
                   className="flex min-w-0 items-center gap-3 text-left"
                 >
-                  <img
-                    src={s.image}
-                    alt={s.name}
-                    referrerPolicy="no-referrer"
-                    className="h-10 w-10 shrink-0 rounded-full border border-[#E2E8F0] object-cover dark:border-slate-700"
-                  />
+                  {s.image ? (
+                    <img
+                      src={s.image}
+                      alt={s.name}
+                      referrerPolicy="no-referrer"
+                      className="h-10 w-10 shrink-0 rounded-full border border-[#E2E8F0] object-cover dark:border-slate-700"
+                    />
+                  ) : (
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-[#F1F5F9] text-slate-400 dark:border-slate-700 dark:bg-slate-800">
+                      <StoreIcon className="h-4 w-4" />
+                    </span>
+                  )}
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-[#0A2540] hover:text-[#2563EB] dark:text-slate-100 dark:hover:text-blue-400">
                       {s.name}

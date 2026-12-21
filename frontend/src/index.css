@@ -399,3 +399,38 @@
   border-color: #0f172a;
 }
 
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body.tb-printing-invoice * {
+    visibility: hidden !important;
+  }
+
+  body.tb-printing-invoice #tb-printable-invoice-sheet,
+  body.tb-printing-invoice #tb-printable-invoice-sheet * {
+    visibility: visible !important;
+  }
+
+  body.tb-printing-invoice #tb-printable-invoice-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 20px !important;
+    background: #ffffff !important;
+    color: #0a2540 !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    z-index: 999999 !important;
+  }
+
+  body.tb-printing-invoice .tb-no-print {
+    display: none !important;
+  }
+}

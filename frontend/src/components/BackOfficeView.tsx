@@ -24,6 +24,7 @@ import {
   MessageSquare,
   Package,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   Ruler,
@@ -38,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  canPrintOrderInvoice,
   categorySupportsSizes,
   formatAriary,
   getEffectiveCategoryAttributes,
@@ -98,6 +100,8 @@ import { MediaView } from './MediaView.tsx';
 import { MaBoutiqueView } from './MaBoutiqueView.tsx';
 import { SettingsView } from './SettingsView.tsx';
 import { ProfileView } from './ProfileView.tsx';
+import { MobileMoneyReviewsPanel } from './MobileMoneyReviewsPanel.tsx';
+import { PrintableInvoiceModal } from './PrintableInvoiceModal.tsx';
 import './dashboard-design.css';
 
 interface BackOfficeViewProps {
@@ -275,19 +279,24 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         );
       }
 
-      addTask(
-        'mon abonnement',
-        apiRequest<{ subscription: SubscriptionRecord | null }>('/subscriptions/me'),
-        (r) => {
-          setSubscription(r.subscription ?? null);
-          const sub = r.subscription;
-          const now = new Date();
-          const expired = sub
-            ? sub.status === 'past_due' || sub.status === 'suspended' || new Date(sub.renewalDate) < now
-            : false;
-          setSubscriptionExpired(expired);
-        },
-      );
+      if (staffUser.role === 'SUPERADMIN') {
+        setSubscription(null);
+        setSubscriptionExpired(false);
+      } else {
+        addTask(
+          'mon abonnement',
+          apiRequest<{ subscription: SubscriptionRecord | null }>('/subscriptions/me'),
+          (r) => {
+            setSubscription(r.subscription ?? null);
+            const sub = r.subscription;
+            const now = new Date();
+            const expired = sub
+              ? sub.status === 'past_due' || sub.status === 'suspended' || new Date(sub.renewalDate) < now
+              : false;
+            setSubscriptionExpired(expired);
+          },
+        );
+      }
 
       if (hasPermission(staffUser, 'reports.view')) {
         addTask('journal d’audit', apiRequest<{ logs: AuditLog[] }>('/audit'), (r) => setAuditLogs(r.logs));
@@ -312,10 +321,10 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   }, [loadBackOfficeData]);
 
   useEffect(() => {
-    if (subscriptionExpired && activeModule !== 'messenger') {
+    if (staffUser?.role !== 'SUPERADMIN' && subscriptionExpired && activeModule !== 'messenger') {
       setActiveModule('messenger');
     }
-  }, [subscriptionExpired, activeModule]);
+  }, [subscriptionExpired, activeModule, staffUser]);
 
   const navItems = useMemo(() => {
     if (!staffUser) return [];
@@ -358,7 +367,6 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     }
     if (staffUser.role === 'SUPERADMIN') {
       items.push({ id: 'facturation', label: 'Facturation SaaS', icon: Receipt });
-      items.push({ id: 'subscriptions', label: 'Abonnements (Superadmin)', icon: Layers, isSuperadmin: true });
     }
 
     // ---- Groupe Stock / Ventes / Clients / Équipe ----
@@ -756,6 +764,9 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                 stock={stock}
                 orders={orders}
                 customers={customers}
+                stores={stores}
+                subscriptions={subscriptions}
+                auditLogs={auditLogs}
                 onSelectModule={(module) => {
                   const availableModule = navItems.find((item) => item.id === module);
                   if (availableModule) {
@@ -784,7 +795,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               <RolesPermissionsView staffUser={staffUser} />
             )}
 
-            {activeModule === 'stores' && (
+            {activeModule === 'stores' && staffUser.role !== 'SUPERADMIN' && (
               <BoutiquesView staffUser={staffUser} />
             )}
 
@@ -931,6 +942,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                 returnRequests={returnRequests}
                 stores={snapshot.stores}
                 canManage={hasPermission(staffUser, 'orders.manage')}
+                canVerifyPayment={hasPermission(staffUser, 'payment.verify')}
                 onReload={async () => {
                   await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
                 }}
@@ -973,7 +985,9 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
 
             {activeModule === 'stores' && staffUser.role === 'SUPERADMIN' && (
               <SuperadminStoresSection
+                staffUser={staffUser}
                 stores={stores}
+                snapshot={snapshot}
                 onReload={async () => {
                   await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
                 }}
@@ -982,7 +996,14 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
             )}
 
             {activeModule === 'subscriptions' && staffUser.role === 'SUPERADMIN' && (
-              <SuperadminSubscriptionsSection subscriptions={subscriptions} onReload={loadBackOfficeData} />
+              <SuperadminSubscriptionsSection
+                stores={stores}
+                subscriptions={subscriptions}
+                onReload={async () => {
+                  await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
+                }}
+                onNotify={setBannerMsg}
+              />
             )}
 
             {activeModule === 'audit' && <AuditSection logs={auditLogs} />}
@@ -2301,9 +2322,11 @@ const OrdersSection: React.FC<{
   returnRequests: ReturnRequest[];
   stores: Store[];
   canManage: boolean;
+  canVerifyPayment: boolean;
   onReload: () => Promise<void>;
   onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
-}> = ({ orders, returnRequests, stores, canManage, onReload, onNotify }) => {
+}> = ({ orders, returnRequests, stores, canManage, canVerifyPayment, onReload, onNotify }) => {
+  const [invoiceModalOrder, setInvoiceModalOrder] = useState<Order | null>(null);
   const nextOrderStatuses: Record<OrderStatus, OrderStatus[]> = {
     pending: ['confirmed', 'cancelled'],
     confirmed: ['preparing', 'cancelled'],
@@ -2440,6 +2463,15 @@ const OrdersSection: React.FC<{
         </p>
       </div>
 
+      {canVerifyPayment && (
+        <MobileMoneyReviewsPanel
+          stores={stores}
+          orders={orders}
+          onPaymentChanged={onReload}
+          onNotify={onNotify}
+        />
+      )}
+
       {shipmentOperations.alerts.length > 0 && (
         <section className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs text-orange-900">
           <div className="flex flex-wrap items-center justify-between gap-2"><strong>{shipmentOperations.alerts.length} expédition(s) à surveiller</strong><span>Conformité livraisons : {shipmentOperations.completionRate === null ? '—' : `${shipmentOperations.completionRate}%`}</span></div>
@@ -2541,30 +2573,45 @@ const OrdersSection: React.FC<{
                     })()}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {canManage && (
-                      <div className="inline-flex gap-2.5 font-semibold">
-                        {o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
-                          <button
-                            type="button"
-                            onClick={() => handleConfirmPayment(o)}
-                            className="text-[#4C1D95] hover:underline"
-                          >
-                            Confirmer paiement
-                          </button>
-                        )}
-                        {o.status !== 'refunded' && (
-                          <button type="button" onClick={() => handleRefund(o)} className="text-[#DC2626] hover:underline">
-                            Rembourser
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    <div className="inline-flex items-center gap-2.5 font-semibold">
+                      {canPrintOrderInvoice(o) && (
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceModalOrder(o)}
+                          className="inline-flex items-center gap-1 text-[#2563EB] hover:underline"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Facture
+                        </button>
+                      )}
+                      {canManage && o.paymentStatus === 'pending' && o.status !== 'cancelled' && (
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmPayment(o)}
+                          className="text-[#4C1D95] hover:underline"
+                        >
+                          Confirmer paiement
+                        </button>
+                      )}
+                      {canManage && o.status !== 'refunded' && (
+                        <button type="button" onClick={() => handleRefund(o)} className="text-[#DC2626] hover:underline">
+                          Rembourser
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+
+      {invoiceModalOrder && (
+        <PrintableInvoiceModal
+          order={invoiceModalOrder}
+          onClose={() => setInvoiceModalOrder(null)}
+        />
       )}
     </div>
   );
@@ -3052,21 +3099,54 @@ const UsersSection: React.FC<{
 };
 
 const SuperadminStoresSection: React.FC<{
+  staffUser: PublicStaffUser;
   stores: Store[];
+  snapshot: CatalogSnapshot;
   onReload: () => Promise<void>;
   onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
-}> = ({ stores, onReload, onNotify }) => {
+}> = ({ staffUser, stores, snapshot, onReload, onNotify }) => {
+  const [viewMode, setViewMode] = useState<'governance' | 'directory'>('governance');
   const [name, setName] = useState('');
   const [city, setCity] = useState('Antananarivo');
   const [specialty, setSpecialty] = useState('');
-  const [publishing, setPublishing] = useState<Set<string>>(new Set());
+  const [initialPlan, setInitialPlan] = useState<SubscriptionPlan>('trial');
+  const [query, setQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'published' | 'draft' | 'suspended'>('all');
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+
+  const setBusy = (id: string, active: boolean) => {
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      if (active) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const isStoreSuspended = (s: Store) => s.lifecycle === 'SUSPENDUE' || s.status === 'inactive';
+
+  const filteredStores = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return stores.filter((s) => {
+      const suspended = isStoreSuspended(s);
+      if (filterStatus === 'published' && (!s.published || suspended)) return false;
+      if (filterStatus === 'draft' && (s.published || suspended)) return false;
+      if (filterStatus === 'suspended' && !suspended) return false;
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.city.toLowerCase().includes(q) ||
+        (s.specialty || '').toLowerCase().includes(q)
+      );
+    });
+  }, [stores, query, filterStatus]);
 
   async function handleCreateStore(e: React.FormEvent) {
     e.preventDefault();
     try {
       await apiRequest('/stores', {
         method: 'POST',
-        body: JSON.stringify({ name, city, specialty, subscriptionPlan: 'trial' }),
+        body: JSON.stringify({ name, city, specialty, subscriptionPlan: initialPlan }),
       });
       setName('');
       setSpecialty('');
@@ -3078,117 +3158,299 @@ const SuperadminStoresSection: React.FC<{
   }
 
   async function togglePublish(store: Store) {
-    setPublishing((prev) => new Set([...prev, store.id]));
+    setBusy(store.id, true);
     try {
       await apiRequest(`/stores/${store.id}/publish`, { method: 'PUT' });
       await onReload();
+      onNotify({ type: 'ok', text: store.published ? `${store.name} dépubliée.` : `${store.name} publiée.` });
     } catch (err) {
       onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Erreur publication.' });
     } finally {
-      setPublishing((prev) => {
-        const next = new Set(prev);
-        next.delete(store.id);
-        return next;
-      });
+      setBusy(store.id, false);
     }
   }
 
+  async function updateStoreGovernance(
+    store: Store,
+    patch: { status?: 'active' | 'inactive'; verified?: boolean; subscriptionPlan?: SubscriptionPlan },
+    okMessage: string,
+  ) {
+    setBusy(store.id, true);
+    try {
+      await apiRequest(`/stores/${store.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      await onReload();
+      onNotify({ type: 'ok', text: okMessage });
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Erreur mise à jour boutique.' });
+    } finally {
+      setBusy(store.id, false);
+    }
+  }
+
+  const publishedCount = stores.filter((s) => s.published && !isStoreSuspended(s)).length;
+  const suspendedCount = stores.filter((s) => isStoreSuspended(s)).length;
+  const draftCount = stores.filter((s) => !s.published && !isStoreSuspended(s)).length;
+
   return (
     <div className="space-y-6">
-      {/* Superadmin theme: Midnight Navy + Violet + Yellow */}
       <div className="rounded-[16px] bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#0891B2] p-6 text-white shadow-[0_6px_18px_rgba(109,40,217,0.25)]">
-        <span className="inline-flex rounded-[12px] bg-[#FACC15] px-2.5 py-0.5 text-[11px] font-bold text-[#061A2C]">
-          Console Superadmin
-        </span>
-        <h1 className="mt-2 font-display text-2xl font-bold">Boutiques partenaires ({stores.length})</h1>
-        <p className="mt-1 text-sm text-slate-200">Création, gouvernance et publication multi-boutiques.</p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span className="inline-flex rounded-[12px] bg-[#FACC15] px-2.5 py-0.5 text-[11px] font-bold text-[#061A2C]">
+              Console Superadmin
+            </span>
+            <h1 className="mt-2 font-display text-2xl font-bold">Boutiques partenaires ({stores.length})</h1>
+            <p className="mt-1 text-sm text-slate-200">
+              {publishedCount} publiée(s) · {draftCount} brouillon(s) · {suspendedCount} suspendue(s)
+            </p>
+          </div>
+          <div className="flex items-center gap-2 rounded-xl bg-white/10 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('governance')}
+              className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${
+                viewMode === 'governance' ? 'bg-white text-[#5B21B6]' : 'text-white/90 hover:bg-white/10'
+              }`}
+            >
+              Gouvernance &amp; Statuts
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('directory')}
+              className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${
+                viewMode === 'directory' ? 'bg-white text-[#5B21B6]' : 'text-white/90 hover:bg-white/10'
+              }`}
+            >
+              Répertoire avancé
+            </button>
+          </div>
+        </div>
       </div>
 
-      <form onSubmit={handleCreateStore} className="tb-dash-card grid grid-cols-1 gap-3 border-[#8B5CF6]/40 p-4 sm:grid-cols-4">
-        <input
-          type="text"
-          required
-          placeholder="Nom de la boutique"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
-        />
-        <input
-          type="text"
-          placeholder="Ville"
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
-          className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
-        />
-        <input
-          type="text"
-          placeholder="Spécialité"
-          value={specialty}
-          onChange={(e) => setSpecialty(e.target.value)}
-          className="rounded-[12px] border border-[#E9D7FF] px-3 py-2 text-xs text-[#4C1D95]"
-        />
-        <button
-          type="submit"
-          className="rounded-[12px] bg-[#6D28D9] px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(109,40,217,0.28)] transition-all duration-180 hover:bg-[#5B21B6]"
-        >
-          Créer boutique (brouillon)
-        </button>
-      </form>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {stores.map((s) => {
-          const isPublishing = publishing.has(s.id);
-          return (
-            <div key={s.id} className="tb-dash-card tb-dash-card-hover flex items-center justify-between p-4 text-xs">
-              <div>
-                <p className={`font-bold ${s.published ? 'text-[#4C1D95]' : 'text-[#92400E]'}`}>
-                  {s.name}
-                </p>
-                <p className="text-slate-500">
-                  {s.city} · {s.specialty}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`inline-flex items-center gap-1 rounded-[12px] px-3 py-1 font-bold ${
-                  s.published
-                    ? 'bg-[#D1FAE5] text-[#166534]'
-                    : 'bg-[#FEF3C7] text-[#92400E]'
-                }`}>
-                  {s.published ? 'Publié' : 'Brouillon'}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-[12px] bg-[#061A2C] px-3 py-1 font-bold text-[#FACC15]">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[#22C55E]" />
-                  {s.subscriptionPlan}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => togglePublish(s)}
-                  disabled={isPublishing}
-                  className={`rounded-full p-1.5 transition-colors ${
-                    s.published
-                      ? 'text-[#DC2626] hover:bg-red-50'
-                      : 'text-[#16A34A] hover:bg-[#D1FAE5]'
-                  } ${isPublishing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                >
-                  {isPublishing ? '…' : s.published ? 'Dépublier' : 'Publier'}
-                </button>
-              </div>
+      {viewMode === 'directory' ? (
+        <BoutiquesView staffUser={staffUser} />
+      ) : (
+        <>
+          <form onSubmit={handleCreateStore} className="tb-dash-card grid grid-cols-1 gap-3 border-[#8B5CF6]/40 p-4 sm:grid-cols-2 lg:grid-cols-5">
+            <input
+              type="text"
+              required
+              placeholder="Nom de la boutique"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="rounded-[12px] border border-[#E9D7FF] bg-white px-3 py-2 text-xs text-[#4C1D95] dark:bg-slate-900 dark:text-slate-100"
+            />
+            <input
+              type="text"
+              placeholder="Ville"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className="rounded-[12px] border border-[#E9D7FF] bg-white px-3 py-2 text-xs text-[#4C1D95] dark:bg-slate-900 dark:text-slate-100"
+            />
+            <input
+              type="text"
+              placeholder="Spécialité"
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
+              className="rounded-[12px] border border-[#E9D7FF] bg-white px-3 py-2 text-xs text-[#4C1D95] dark:bg-slate-900 dark:text-slate-100"
+            />
+            <select
+              value={initialPlan}
+              onChange={(e) => setInitialPlan(e.target.value as SubscriptionPlan)}
+              className="rounded-[12px] border border-[#E9D7FF] bg-white px-3 py-2 text-xs text-[#4C1D95] dark:bg-slate-900 dark:text-slate-100"
+            >
+              <option value="trial">Plan Essai (0 Ar)</option>
+              <option value="essentiel">Plan Essentiel</option>
+              <option value="professionnel">Plan Professionnel</option>
+              <option value="entreprise">Plan Entreprise</option>
+            </select>
+            <button
+              type="submit"
+              className="rounded-[12px] bg-[#6D28D9] px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(109,40,217,0.28)] transition-all duration-180 hover:bg-[#5B21B6]"
+            >
+              Créer boutique (brouillon)
+            </button>
+          </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Rechercher une boutique, ville ou spécialité..."
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white py-2 pr-3 pl-8 text-xs focus:border-[#6D28D9] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              />
             </div>
-          );
-        })}
-      </div>
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {([
+                { id: 'all', label: `Toutes (${stores.length})` },
+                { id: 'published', label: `Publiées (${publishedCount})` },
+                { id: 'draft', label: `Brouillons (${draftCount})` },
+                { id: 'suspended', label: `Suspendues (${suspendedCount})` },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterStatus(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${
+                    filterStatus === tab.id
+                      ? 'bg-[#6D28D9] text-white'
+                      : 'border border-[#E5E7EB] bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {filteredStores.map((s) => {
+              const isBusy = busyIds.has(s.id);
+              const suspended = isStoreSuspended(s);
+              const productCount = snapshot.products.filter((p) => p.storeId === s.id).length;
+              return (
+                <div key={s.id} className="tb-dash-card tb-dash-card-hover flex flex-col gap-4 p-4 text-xs">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                        {s.image ? (
+                          <img src={s.image} alt={s.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <StoreIcon className="h-5 w-5 text-slate-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className={`truncate font-bold text-sm ${suspended ? 'text-red-600' : s.published ? 'text-[#4C1D95] dark:text-white' : 'text-[#92400E]'}`}>
+                          {s.name}
+                        </p>
+                        <p className="truncate text-slate-500 dark:text-slate-400">
+                          {s.city} · {s.specialty || 'Commerce général'} · {productCount} produit(s)
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        suspended
+                          ? 'bg-red-100 text-red-700'
+                          : s.published
+                            ? 'bg-[#D1FAE5] text-[#166534]'
+                            : 'bg-[#FEF3C7] text-[#92400E]'
+                      }`}>
+                        {suspended ? 'Suspendue' : s.published ? 'Publiée' : 'Brouillon'}
+                      </span>
+                      {s.verified && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#061A2C] px-2.5 py-0.5 text-[10px] font-bold text-[#FACC15]">
+                          <CheckCircle2 className="h-3 w-3 text-[#22C55E]" />
+                          Vérifiée
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">Plan :</span>
+                      <select
+                        value={s.subscriptionPlan}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          void updateStoreGovernance(
+                            s,
+                            { subscriptionPlan: e.target.value as SubscriptionPlan },
+                            `Plan de ${s.name} mis à jour.`,
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-[#0A2540] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <option value="trial">Essai</option>
+                        <option value="essentiel">Essentiel</option>
+                        <option value="professionnel">Professionnel</option>
+                        <option value="entreprise">Entreprise</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void updateStoreGovernance(
+                            s,
+                            { verified: !s.verified },
+                            s.verified ? `Badge vérifié retiré pour ${s.name}.` : `${s.name} marquée comme vérifiée.`,
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200"
+                      >
+                        {s.verified ? 'Retirer vérif.' : 'Vérifier'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void updateStoreGovernance(
+                            s,
+                            { status: suspended ? 'active' : 'inactive' },
+                            suspended ? `${s.name} réactivée.` : `${s.name} suspendue.`,
+                          )
+                        }
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
+                          suspended
+                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                        }`}
+                      >
+                        {suspended ? 'Réactiver' : 'Suspendre'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy || suspended}
+                        onClick={() => void togglePublish(s)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
+                          s.published
+                            ? 'bg-red-50 text-[#DC2626] hover:bg-red-100'
+                            : 'bg-[#D1FAE5] text-[#166534] hover:bg-emerald-200'
+                        }`}
+                      >
+                        {isBusy ? '…' : s.published ? 'Dépublier' : 'Publier'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {filteredStores.length === 0 && (
+              <div className="col-span-full rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                Aucune boutique ne correspond à ces filtres.
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };
 
 const SuperadminSubscriptionsSection: React.FC<{
+  stores: Store[];
   subscriptions: SubscriptionRecord[];
   onReload: () => Promise<void>;
-}> = ({ subscriptions, onReload }) => {
+  onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
+}> = ({ stores, subscriptions, onReload, onNotify }) => {
+  const [showForm, setShowForm] = useState(false);
   const [editSub, setEditSub] = useState<SubscriptionRecord | null>(null);
-  const [newPlan, setNewPlan] = useState<SubscriptionPlan>('trial');
+  const [newPlan, setNewPlan] = useState<SubscriptionPlan>('essentiel');
   const [newStoreId, setNewStoreId] = useState('');
-  const [newMonthlyFee, setNewMonthlyFee] = useState('0');
-  const [newStatus, setNewStatus] = useState<'trial' | 'active' | 'past_due' | 'suspended'>('trial');
+  const [newMonthlyFee, setNewMonthlyFee] = useState('45000');
+  const [newStatus, setNewStatus] = useState<SubscriptionStatus>('active');
+  const [newRenewalDate, setNewRenewalDate] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const planCatalog = useMemo(() => {
     const map = new Map<SubscriptionPlan, ReturnType<typeof getSubscriptionPlanCatalog>>();
@@ -3198,39 +3460,81 @@ const SuperadminSubscriptionsSection: React.FC<{
     return map;
   }, []);
 
-  async function saveSubscription() {
-    const body: any = {
-      id: editSub?.id,
-      storeId: newStoreId,
-      plan: newPlan,
-      monthlyFee: Number(newMonthlyFee) || 0,
-      status: newStatus,
-    };
-    if (editSub) {
-      await apiRequest(`/subscriptions/${editSub.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(body),
-      });
-    } else {
-      await apiRequest('/subscriptions', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-    }
+  const summary = useMemo(() => {
+    const active = subscriptions.filter((s) => s.status === 'active');
+    const trial = subscriptions.filter((s) => s.status === 'trial');
+    const alerts = subscriptions.filter((s) => s.status === 'past_due' || s.status === 'suspended');
+    const mrr = active.reduce((sum, s) => sum + (s.monthlyFee || 0), 0);
+    return { activeCount: active.length, trialCount: trial.length, alertCount: alerts.length, mrr };
+  }, [subscriptions]);
+
+  function openCreateForm() {
+    const withoutSub = stores.find((st) => !subscriptions.some((sub) => sub.storeId === st.id));
+    const defaultPlan: SubscriptionPlan = 'essentiel';
+    const cat = planCatalog.get(defaultPlan);
     setEditSub(null);
-    setNewPlan('trial');
-    setNewStoreId('');
-    setNewMonthlyFee('0');
-    setNewStatus('trial');
-    await onReload();
+    setNewStoreId(withoutSub?.id ?? stores[0]?.id ?? '');
+    setNewPlan(defaultPlan);
+    setNewMonthlyFee(String(cat?.monthlyFee ?? 0));
+    setNewStatus('active');
+    setNewRenewalDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    setShowForm(true);
   }
 
-  async function toggleStatus(sub: SubscriptionRecord) {
-    await apiRequest(`/subscriptions/${sub.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status: sub.status === 'active' ? 'suspended' : 'active' }),
-    });
-    await onReload();
+  function openEditForm(sub: SubscriptionRecord) {
+    setEditSub(sub);
+    setNewStoreId(sub.storeId);
+    setNewPlan(sub.plan);
+    setNewMonthlyFee(String(sub.monthlyFee));
+    setNewStatus(sub.status);
+    setNewRenewalDate(sub.renewalDate);
+    setShowForm(true);
+  }
+
+  async function saveSubscription() {
+    setSaving(true);
+    try {
+      const body = {
+        storeId: newStoreId,
+        plan: newPlan,
+        monthlyFee: Number(newMonthlyFee) || 0,
+        status: newStatus,
+        renewalDate: newRenewalDate || undefined,
+      };
+      if (editSub) {
+        await apiRequest(`/subscriptions/${editSub.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        });
+        onNotify({ type: 'ok', text: `Abonnement ${editSub.storeName} mis à jour.` });
+      } else {
+        await apiRequest('/subscriptions', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        onNotify({ type: 'ok', text: 'Nouvel abonnement créé.' });
+      }
+      setShowForm(false);
+      setEditSub(null);
+      await onReload();
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Erreur enregistrement abonnement.' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function quickUpdateSub(sub: SubscriptionRecord, patch: { status?: SubscriptionStatus; renewalDate?: string }, label: string) {
+    try {
+      await apiRequest(`/subscriptions/${sub.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      await onReload();
+      onNotify({ type: 'ok', text: `${sub.storeName} : ${label}` });
+    } catch (err) {
+      onNotify({ type: 'err', text: err instanceof Error ? err.message : 'Erreur mise à jour statut.' });
+    }
   }
 
   function planBadge(plan: SubscriptionPlan) {
@@ -3243,7 +3547,6 @@ const SuperadminSubscriptionsSection: React.FC<{
     };
     return (
       <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${colors[plan]}`}>
-        <span className="w-1.5 h-1.5 rounded-full" />
         {cat?.label || plan}
       </span>
     );
@@ -3256,9 +3559,15 @@ const SuperadminSubscriptionsSection: React.FC<{
       past_due: 'bg-[#FEE2E2] text-[#991B1B]',
       suspended: 'bg-[#F3F4F6] text-[#4B5563]',
     };
+    const labels: Record<SubscriptionStatus, string> = {
+      trial: 'Essai',
+      active: 'Actif',
+      past_due: 'Impayé',
+      suspended: 'Suspendu',
+    };
     return (
       <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${colors[status]}`}>
-        {status}
+        {labels[status] || status}
       </span>
     );
   }
@@ -3271,7 +3580,27 @@ const SuperadminSubscriptionsSection: React.FC<{
           Console Superadmin
         </span>
         <h1 className="mt-2 font-display text-2xl font-bold">Abonnements SaaS</h1>
-        <p className="mt-1 text-sm text-slate-200">Facturation et plans des boutiques TechBoutique.</p>
+        <p className="mt-1 text-sm text-slate-200">Facturation, renouvellements et plans des boutiques TechBoutique.</p>
+      </div>
+
+      {/* KPIs Abonnements */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="tb-dash-card p-4">
+          <p className="text-[10px] font-bold uppercase text-slate-400">MRR Actif</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#0A2540] dark:text-white">{formatAriary(summary.mrr)}</p>
+        </div>
+        <div className="tb-dash-card p-4">
+          <p className="text-[10px] font-bold uppercase text-slate-400">Actifs</p>
+          <p className="mt-1 font-display text-xl font-bold text-emerald-600">{summary.activeCount}</p>
+        </div>
+        <div className="tb-dash-card p-4">
+          <p className="text-[10px] font-bold uppercase text-slate-400">En essai</p>
+          <p className="mt-1 font-display text-xl font-bold text-amber-600">{summary.trialCount}</p>
+        </div>
+        <div className="tb-dash-card p-4">
+          <p className="text-[10px] font-bold uppercase text-slate-400">Impayés / Suspendus</p>
+          <p className="mt-1 font-display text-xl font-bold text-red-600">{summary.alertCount}</p>
+        </div>
       </div>
 
       {/* Catalogue des plans CDC */}
@@ -3312,89 +3641,38 @@ const SuperadminSubscriptionsSection: React.FC<{
         </div>
       </div>
 
-      {/* Tableau des abonnements */}
-      <div className="tb-dash-card overflow-x-auto">
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <h2 className="font-display text-sm font-bold text-[#0A2540]">Abonnements boutiques</h2>
-          <button
-            type="button"
-            onClick={() => setEditSub(null)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#0A2540] hover:bg-[#F3F4F6]"
-          >
-            <Plus className="h-3.5 w-3.5" /> Nouvel abonnement
-          </button>
-        </div>
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]">
-            <tr>
-              <th className="px-4 py-3 font-bold">Boutique</th>
-              <th className="px-4 py-3 font-bold">Plan</th>
-              <th className="px-4 py-3 font-bold text-right">Mensualité</th>
-              <th className="px-4 py-3 font-bold">Renouvellement</th>
-              <th className="px-4 py-3 font-bold">Statut</th>
-              <th className="px-4 py-3 font-bold text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#E5E7EB]">
-            {subscriptions.map((sub) => (
-              <tr key={sub.id} className="transition-colors hover:bg-[#F9FAFB]">
-                <td className="px-4 py-3 font-semibold text-[#0A2540]">{sub.storeName}</td>
-                <td className="px-4 py-3">{planBadge(sub.plan)}</td>
-                <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0A2540]">
-                  {formatAriary(sub.monthlyFee)}
-                </td>
-                <td className="px-4 py-3 tabular-nums text-slate-500">{sub.renewalDate}</td>
-                <td className="px-4 py-3">{statusBadge(sub.status)}</td>
-                <td className="px-4 py-3 text-right">
-                  <button
-                    type="button"
-                    onClick={() => toggleStatus(sub)}
-                    className="mr-2 rounded-full p-1.5 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#DC2626] transition-colors"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditSub(sub);
-                      setNewStoreId(sub.storeId);
-                      setNewPlan(sub.plan);
-                      setNewMonthlyFee(String(sub.monthlyFee));
-                      setNewStatus(sub.status);
-                    }}
-                    className="rounded-full p-1.5 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#5B21B6] transition-colors"
-                  >
-                    <EditIcon className="h-3 w-3" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
       {/* Formulaire création / modification */}
-      {editSub && (
-        <div className="tb-dash-card p-4">
+      {showForm && (
+        <div className="tb-dash-card p-4 border-[#8B5CF6]/40">
           <h2 className="font-display text-sm font-bold text-[#0A2540] mb-3">
-            {editSub.id ? 'Modifier l\'abonnement' : 'Créer un abonnement'}
+            {editSub ? `Modifier l’abonnement — ${editSub.storeName}` : 'Créer un abonnement boutique'}
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Boutique</label>
-              <input
-                type="text"
+              <select
                 value={newStoreId}
+                disabled={Boolean(editSub)}
                 onChange={(e) => setNewStoreId(e.target.value)}
-                placeholder="ID de la boutique"
-                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
-              />
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none disabled:bg-slate-100"
+              >
+                {stores.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name} ({st.city})
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Plan</label>
               <select
                 value={newPlan}
-                onChange={(e) => setNewPlan(e.target.value as SubscriptionPlan)}
+                onChange={(e) => {
+                  const p = e.target.value as SubscriptionPlan;
+                  setNewPlan(p);
+                  const cat = planCatalog.get(p);
+                  if (cat) setNewMonthlyFee(String(cat.monthlyFee));
+                }}
                 className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
               >
                 {(['trial', 'essentiel', 'professionnel', 'entreprise'] as const).map((p) => {
@@ -3411,6 +3689,7 @@ const SuperadminSubscriptionsSection: React.FC<{
               <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Mensualité (Ar)</label>
               <input
                 type="number"
+                min={0}
                 value={newMonthlyFee}
                 onChange={(e) => setNewMonthlyFee(e.target.value)}
                 className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
@@ -3420,7 +3699,7 @@ const SuperadminSubscriptionsSection: React.FC<{
               <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Statut</label>
               <select
                 value={newStatus}
-                onChange={(e) => setNewStatus(e.target.value as 'trial' | 'active' | 'past_due' | 'suspended')}
+                onChange={(e) => setNewStatus(e.target.value as SubscriptionStatus)}
                 className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
               >
                 <option value="trial">Essai</option>
@@ -3429,31 +3708,121 @@ const SuperadminSubscriptionsSection: React.FC<{
                 <option value="suspended">Suspendu</option>
               </select>
             </div>
-            <div className="md:col-span-2 lg:col-span-3 flex items-end gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1 uppercase">Renouvellement</label>
+              <input
+                type="date"
+                value={newRenewalDate}
+                onChange={(e) => setNewRenewalDate(e.target.value)}
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs focus:border-[#5B21B6] focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-2 lg:col-span-5 flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
+                  setShowForm(false);
                   setEditSub(null);
-                  setNewPlan('trial');
-                  setNewStoreId('');
-                  setNewMonthlyFee('0');
-                  setNewStatus('trial');
                 }}
-                className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[#F3F4F6]"
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[#F3F4F6]"
               >
                 Annuler
               </button>
               <button
                 type="button"
-                onClick={saveSubscription}
-                className="flex-1 rounded-xl bg-[#5B21B6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4C1D95]"
+                disabled={saving || !newStoreId}
+                onClick={() => void saveSubscription()}
+                className="rounded-xl bg-[#5B21B6] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#4C1D95] disabled:opacity-50"
               >
-                Enregistrer
+                {saving ? 'Enregistrement…' : 'Enregistrer'}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Tableau des abonnements */}
+      <div className="tb-dash-card overflow-x-auto">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="font-display text-sm font-bold text-[#0A2540]">Abonnements boutiques ({subscriptions.length})</h2>
+          <button
+            type="button"
+            onClick={openCreateForm}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#0A2540] hover:bg-[#F3F4F6]"
+          >
+            <Plus className="h-3.5 w-3.5" /> Nouvel abonnement
+          </button>
+        </div>
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]">
+            <tr>
+              <th className="px-4 py-3 font-bold">Boutique</th>
+              <th className="px-4 py-3 font-bold">Plan</th>
+              <th className="px-4 py-3 font-bold text-right">Mensualité</th>
+              <th className="px-4 py-3 font-bold">Renouvellement</th>
+              <th className="px-4 py-3 font-bold">Statut</th>
+              <th className="px-4 py-3 font-bold text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E7EB]">
+            {subscriptions.map((sub) => (
+              <tr key={sub.id} className="transition-colors hover:bg-[#F9FAFB]">
+                <td className="px-4 py-3 font-semibold text-[#0A2540]">{sub.storeName}</td>
+                <td className="px-4 py-3">{planBadge(sub.plan)}</td>
+                <td className="px-4 py-3 text-right font-bold tabular-nums text-[#0A2540]">
+                  {formatAriary(sub.monthlyFee)}
+                </td>
+                <td className="px-4 py-3 tabular-nums text-slate-500">{sub.renewalDate}</td>
+                <td className="px-4 py-3">{statusBadge(sub.status)}</td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+                      void quickUpdateSub(sub, { status: 'active', renewalDate: nextDate }, `renouvelé jusqu’au ${nextDate}`);
+                    }}
+                    className="mr-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                  >
+                    +30j
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void quickUpdateSub(
+                        sub,
+                        { status: sub.status === 'active' ? 'suspended' : 'active' },
+                        sub.status === 'active' ? 'suspendu' : 'réactivé',
+                      )
+                    }
+                    className={`mr-1.5 rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                      sub.status === 'active'
+                        ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                        : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                    }`}
+                  >
+                    {sub.status === 'active' ? 'Suspendre' : 'Activer'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditForm(sub)}
+                    aria-label={`Modifier ${sub.storeName}`}
+                    className="rounded-full p-1.5 text-slate-400 hover:bg-[#F3F4F6] hover:text-[#5B21B6] transition-colors align-middle"
+                  >
+                    <EditIcon className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {subscriptions.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                  Aucun abonnement enregistré. Cliquez sur « Nouvel abonnement » pour en créer un.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

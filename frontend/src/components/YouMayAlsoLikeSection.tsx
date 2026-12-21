@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ShoppingBag, Sparkles, Tag } from 'lucide-react';
+import { Package, ShoppingBag, Sparkles, Tag } from 'lucide-react';
 import {
   formatAriary,
   searchCatalog,
@@ -237,12 +237,18 @@ export const YouMayAlsoLikeSection: React.FC<YouMayAlsoLikeSectionProps> = ({
                   onClick={() => onOpenProduct(item.product.id)}
                   className="relative aspect-[4/3] w-full overflow-hidden bg-[#F1F5F9] dark:bg-slate-800"
                 >
-                  <img
-                    src={item.product.images[0] || item.store.image}
-                    alt={item.product.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
-                  />
+                  {(item.product.images[0] || item.store.image) ? (
+                    <img
+                      src={item.product.images[0] || item.store.image}
+                      alt={item.product.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-slate-400">
+                      <Package className="h-8 w-8" />
+                    </div>
+                  )}
                   {item.product.seasonalTag && (
                     <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg bg-white/95 px-2 py-0.5 text-[10px] font-bold text-[#6D28D9] shadow-sm dark:bg-slate-900/90 dark:text-violet-300">
                       <Tag className="h-2.5 w-2.5" />

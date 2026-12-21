@@ -494,12 +494,14 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         <div className="w-full px-4 pt-6 pb-8 sm:px-6 lg:px-12">
           <section className="tb-reveal relative overflow-hidden rounded-2xl bg-[#0A2540]">
             <div className="relative min-h-[380px] sm:min-h-[440px] lg:min-h-[480px]">
-              <img
-                src={activeSlide.image}
-                alt={activeSlide.title}
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
-              />
+              {activeSlide.image && (
+                <img
+                  src={activeSlide.image}
+                  alt={activeSlide.title}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
+                />
+              )}
               <div className="absolute inset-0 bg-gradient-to-r from-[#061A2C]/92 via-[#061A2C]/65 to-[#061A2C]/20" />
 
               {/* Carousel Prev / Next Controls */}
@@ -839,12 +841,18 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   className="tb-product-card group overflow-hidden text-left"
                 >
                   <div className="aspect-[16/10] w-full overflow-hidden bg-[#F4F6FA] dark:bg-slate-800">
-                    <img
-                      src={cat.bannerUrl}
-                      alt={cat.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+                    {cat.bannerUrl ? (
+                      <img
+                        src={cat.bannerUrl}
+                        alt={cat.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-slate-400">
+                        <Package className="h-6 w-6" />
+                      </div>
+                    )}
                     {cat.name === 'Informatique' && (
                       <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 bg-[#0A2540] px-2 py-1 rounded-xl text-[10px] font-black text-white shadow-md">
                         <PackageCheck className="h-3 w-3" />
@@ -1060,12 +1068,18 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   >
                     <div className={`absolute top-0 right-0 left-0 h-0.5 ${theme.barClass}`} />
                     <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-[#F4F6FA] dark:bg-slate-800">
-                      <img
-                        src={store.image}
-                        alt={store.name}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
+                      {store.image ? (
+                        <img
+                          src={store.image}
+                          alt={store.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-400">
+                          <StoreIcon className="h-6 w-6" />
+                        </div>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.tagTextClass}`}>
@@ -1205,12 +1219,18 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                     onClick={() => onNavigate(`/produit/${activeSpotlight.product.id}`)}
                     className="block aspect-[16/9] w-full overflow-hidden"
                   >
-                    <img
-                      src={activeSpotlight.product.images[0] || activeSpotlight.store.image}
-                      alt={activeSpotlight.product.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
-                    />
+                    {(activeSpotlight.product.images[0] || activeSpotlight.store.image) ? (
+                      <img
+                        src={activeSpotlight.product.images[0] || activeSpotlight.store.image}
+                        alt={activeSpotlight.product.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-slate-400">
+                        <Package className="h-8 w-8" />
+                      </div>
+                    )}
                   </button>
                 </div>
 
@@ -1843,12 +1863,18 @@ const ShopinCatalogCard: React.FC<{
     <article className="group flex flex-col rounded-[22px] border border-slate-200/75 bg-white p-3.5 shadow-[0_6px_20px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#7C3AED]/40 hover:shadow-[0_14px_30px_rgba(124,58,237,0.12)] dark:border-slate-800 dark:bg-slate-900">
       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[16px] bg-[#F4F5F7] dark:bg-slate-800/80">
         <button type="button" onClick={onOpenProduct} className="h-full w-full text-left">
-          <img
-            src={product.images[0] || store.image}
-            alt={product.name}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
+          {(product.images[0] || store.image) ? (
+            <img
+              src={product.images[0] || store.image}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-slate-400">
+              <Package className="h-8 w-8" />
+            </div>
+          )}
         </button>
 
         {discountPercent > 0 ? (
@@ -2042,12 +2068,18 @@ const ProductCard: React.FC<{
     <article className="tb-product-card group flex flex-col overflow-hidden">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] dark:bg-slate-800/80">
         <button type="button" onClick={onOpenProduct} className="h-full w-full text-left">
-          <img
-            src={product.images[0] || store.image}
-            alt={product.name}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
+          {(product.images[0] || store.image) ? (
+            <img
+              src={product.images[0] || store.image}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-slate-400">
+              <Package className="h-8 w-8" />
+            </div>
+          )}
         </button>
 
         {statusTag && (
@@ -2208,12 +2240,18 @@ const ProductListRow: React.FC<{
         onClick={onOpenProduct}
         className="h-36 w-full shrink-0 overflow-hidden rounded-xl bg-[#F1F5F9] sm:h-28 sm:w-40"
       >
-        <img
-          src={product.images[0] || store.image}
-          alt={product.name}
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover"
-        />
+        {(product.images[0] || store.image) ? (
+          <img
+            src={product.images[0] || store.image}
+            alt={product.name}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-slate-400">
+            <Package className="h-7 w-7" />
+          </div>
+        )}
       </button>
 
       <div className="min-w-0 flex-1">

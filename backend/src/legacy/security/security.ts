@@ -40,6 +40,39 @@ export function sanitizeText(value: unknown, maxLength = 500): string {
   return str.length > maxLength ? str.slice(0, maxLength) : str;
 }
 
+export function sanitizeSafeImageUrl(
+  value: unknown,
+  maxLength = 500,
+): { ok: true; url?: string } | { ok: false; error: string } {
+  if (value === undefined || value === null) return { ok: true };
+  if (typeof value !== 'string') {
+    return { ok: false, error: 'URL d’image invalide.' };
+  }
+  const clean = value
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim();
+  if (!clean) return { ok: true };
+  if (clean.length > maxLength) {
+    return { ok: false, error: 'URL d’image trop longue.' };
+  }
+  if (clean.startsWith('/')) {
+    if (clean.startsWith('//') || clean.includes('\\')) {
+      return { ok: false, error: 'URL d’image relative invalide.' };
+    }
+    return { ok: true, url: clean };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    return { ok: false, error: 'URL d’image invalide.' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Schéma d’URL d’image interdit.' };
+  }
+  return { ok: true, url: parsed.toString().slice(0, maxLength) };
+}
+
 export function validatePasswordStrength(password: string): { ok: true } | { ok: false; error: string } {
   if (typeof password !== 'string' || password.length < 8) {
     return { ok: false, error: 'Le mot de passe doit contenir au moins 8 caractères.' };
@@ -251,14 +284,35 @@ export interface ClientAuthenticatedRequest extends Request {
   authTransport?: 'bearer' | 'cookie';
 }
 
-export function clearStaffSessionCookies(res: Response): void {
-  const cookieOptions = {
+export function isSecureRequest(req?: Request): boolean {
+  if (process.env.NODE_ENV === 'production') return true;
+  if (!req) return false;
+  if (req.secure) return true;
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  if (typeof forwardedProto === 'string') {
+    return forwardedProto.split(',')[0].trim().toLowerCase() === 'https';
+  }
+  return false;
+}
+
+export function sessionCookieOptions(
+  req: Request | undefined,
+  opts: { httpOnly: boolean; maxAge?: number },
+) {
+  const secure = isSecureRequest(req);
+  return {
+    httpOnly: opts.httpOnly,
+    sameSite: (secure ? 'none' : 'lax') as 'none' | 'lax',
+    secure,
     path: '/',
-    sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    ...(secure ? { partitioned: true } : {}),
+    ...(opts.maxAge !== undefined ? { maxAge: opts.maxAge } : {}),
   };
-  res.clearCookie('tb_session', { ...cookieOptions, httpOnly: true });
-  res.clearCookie('tb_csrf', { ...cookieOptions, httpOnly: false });
+}
+
+export function clearStaffSessionCookies(res: Response, req?: Request): void {
+  res.clearCookie('tb_session', sessionCookieOptions(req, { httpOnly: true }));
+  res.clearCookie('tb_csrf', sessionCookieOptions(req, { httpOnly: false }));
 }
 
 export function securityHeaders(req: Request, res: Response, next: NextFunction): void {
@@ -456,6 +510,21 @@ export function requirePermissions(...required: Permission[]) {
       return;
     }
 
+    next();
+  };
+}
+
+export function requireSuperadmin() {
+  return function superadminGuard(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+    const user = req.staffUser;
+    if (!user) {
+      res.status(401).json({ error: 'Authentification requise.' });
+      return;
+    }
+    if (!user.active || user.role !== 'SUPERADMIN') {
+      res.status(403).json({ error: 'Opération strictement réservée au superadmin.' });
+      return;
+    }
     next();
   };
 }

@@ -1,4 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AdvancedMarker,
+  APIProvider,
+  InfoWindow,
+  Map as GoogleMap,
+  useAdvancedMarkerRef,
+  useMap,
+  useMapsLibrary,
+} from '@vis.gl/react-google-maps';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -16,6 +25,15 @@ import {
 } from 'lucide-react';
 import type { DeliveryTrackingLocation, Order } from '../../../shared/types.ts';
 import { apiRequest } from '../lib/api.ts';
+import {
+  GOOGLE_MAPS_API_KEY,
+  GOOGLE_MAPS_ATTRIBUTION_IDS,
+  GOOGLE_MAPS_LANGUAGE,
+  GOOGLE_MAPS_MAP_ID,
+  GOOGLE_MAPS_REGION,
+  hasGoogleMapsApiKey,
+  useGmpQuotaExceeded,
+} from '../lib/googleMaps.ts';
 import { configureMapLibreWorker, resolveMapLibreStyle } from '../lib/maplibre.ts';
 
 configureMapLibreWorker();
@@ -142,13 +160,189 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+interface GoogleDeliveryOverlaysProps {
+  tracking: DeliveryTrackingLocation;
+  fitTrigger: number;
+}
+
+const GoogleDeliveryOverlays: React.FC<GoogleDeliveryOverlaysProps> = ({ tracking, fitTrigger }) => {
+  const map = useMap();
+  const mapsLib = useMapsLibrary('maps');
+  const coreLib = useMapsLibrary('core');
+
+  type MapsPolylineInstance = InstanceType<NonNullable<typeof mapsLib>['Polyline']>;
+  const completedLineRef = useRef<MapsPolylineInstance | null>(null);
+  const remainingLineRef = useRef<MapsPolylineInstance | null>(null);
+  const hasFittedRef = useRef(false);
+
+  const [courierMarkerRef, courierMarker] = useAdvancedMarkerRef();
+  const [originMarkerRef, originMarker] = useAdvancedMarkerRef();
+  const [destMarkerRef, destMarker] = useAdvancedMarkerRef();
+  const [activePopup, setActivePopup] = useState<'origin' | 'courier' | 'destination' | null>('courier');
+
+  const originLat = tracking.origin.lat;
+  const originLng = tracking.origin.lng;
+  const destLat = tracking.destination.lat;
+  const destLng = tracking.destination.lng;
+  const courierLat = tracking.lat;
+  const courierLng = tracking.lng;
+
+  // Manage route polylines imperatively via refs to avoid recreation on GPS updates
+  useEffect(() => {
+    if (!map || !mapsLib) return;
+
+    const completed = new mapsLib.Polyline({
+      map,
+      strokeColor: '#F97316',
+      strokeOpacity: 0.95,
+      strokeWeight: 4,
+      path: [],
+    });
+    const remaining = new mapsLib.Polyline({
+      map,
+      strokeOpacity: 0,
+      icons: [
+        {
+          icon: {
+            path: 'M 0,-1 0,1',
+            strokeOpacity: 0.8,
+            strokeColor: '#475569',
+            scale: 3,
+          },
+          offset: '0',
+          repeat: '14px',
+        },
+      ],
+      path: [],
+    });
+
+    completedLineRef.current = completed;
+    remainingLineRef.current = remaining;
+
+    return () => {
+      completed.setMap(null);
+      remaining.setMap(null);
+      completedLineRef.current = null;
+      remainingLineRef.current = null;
+    };
+  }, [map, mapsLib]);
+
+  useEffect(() => {
+    completedLineRef.current?.setPath([
+      { lat: originLat, lng: originLng },
+      { lat: courierLat, lng: courierLng },
+    ]);
+    remainingLineRef.current?.setPath([
+      { lat: courierLat, lng: courierLng },
+      { lat: destLat, lng: destLng },
+    ]);
+  }, [originLat, originLng, courierLat, courierLng, destLat, destLng]);
+
+  useEffect(() => {
+    if (!map || !coreLib) return;
+    if (!hasFittedRef.current) {
+      const bounds = new coreLib.LatLngBounds();
+      bounds.extend({ lat: originLat, lng: originLng });
+      bounds.extend({ lat: courierLat, lng: courierLng });
+      bounds.extend({ lat: destLat, lng: destLng });
+      map.fitBounds(bounds, 48);
+      hasFittedRef.current = true;
+    } else {
+      map.panTo({ lat: courierLat, lng: courierLng });
+    }
+  }, [map, coreLib, originLat, originLng, courierLat, courierLng, destLat, destLng]);
+
+  useEffect(() => {
+    if (!map || !coreLib || fitTrigger === 0) return;
+    const bounds = new coreLib.LatLngBounds();
+    bounds.extend({ lat: originLat, lng: originLng });
+    bounds.extend({ lat: courierLat, lng: courierLng });
+    bounds.extend({ lat: destLat, lng: destLng });
+    map.fitBounds(bounds, 48);
+  }, [map, coreLib, fitTrigger, originLat, originLng, courierLat, courierLng, destLat, destLng]);
+
+  return (
+    <>
+      <AdvancedMarker
+        ref={originMarkerRef}
+        position={{ lat: originLat, lng: originLng }}
+        title={tracking.origin.label}
+        onClick={() => setActivePopup('origin')}
+      >
+        <div className="h-[18px] w-[18px] rounded-full border-[3px] border-white bg-[#14161A] shadow-[0_3px_10px_rgba(20,22,26,0.38)]" />
+      </AdvancedMarker>
+
+      <AdvancedMarker
+        ref={destMarkerRef}
+        position={{ lat: destLat, lng: destLng }}
+        title={tracking.destination.label}
+        onClick={() => setActivePopup('destination')}
+      >
+        <div className="h-[18px] w-[18px] rounded-full border-[3px] border-white bg-[#16A34A] shadow-[0_3px_10px_rgba(20,22,26,0.38)]" />
+      </AdvancedMarker>
+
+      <AdvancedMarker
+        ref={courierMarkerRef}
+        position={{ lat: courierLat, lng: courierLng }}
+        title={`${tracking.courierName} — ${tracking.currentAddressLabel}`}
+        zIndex={30}
+        onClick={() => setActivePopup('courier')}
+      >
+        <div className="relative flex h-9 w-9 cursor-pointer items-center justify-center">
+          <span className="absolute inset-0 animate-ping rounded-full bg-[#F97316]/30" />
+          <span className="relative h-[22px] w-[22px] rounded-full border-[3px] border-white bg-[#F97316] shadow-[0_4px_12px_rgba(249,115,22,0.48)]" />
+        </div>
+      </AdvancedMarker>
+
+      {activePopup === 'origin' && originMarker && (
+        <InfoWindow anchor={originMarker} onCloseClick={() => setActivePopup(null)}>
+          <div className="text-[11px] text-[#14161A]">
+            <p className="font-bold">Boutique d’expédition</p>
+            <p className="mt-0.5 text-slate-600">{tracking.origin.label}</p>
+          </div>
+        </InfoWindow>
+      )}
+
+      {activePopup === 'destination' && destMarker && (
+        <InfoWindow anchor={destMarker} onCloseClick={() => setActivePopup(null)}>
+          <div className="text-[11px] text-[#14161A]">
+            <p className="font-bold">Destination client</p>
+            <p className="mt-0.5 text-slate-600">{tracking.destination.label}</p>
+          </div>
+        </InfoWindow>
+      )}
+
+      {activePopup === 'courier' && courierMarker && (
+        <InfoWindow anchor={courierMarker} maxWidth={230} onCloseClick={() => setActivePopup(null)}>
+          <div className="min-w-[185px] p-0.5 text-xs text-[#14161A]">
+            <p className="font-bold text-[#EA580C]">
+              {tracking.courierName} ({tracking.deliveryVehicle === 'voiture' ? 'Voiture' : 'Moto'})
+            </p>
+            <p className="mt-1 font-semibold">{tracking.currentAddressLabel}</p>
+            <p className="mt-1 text-[11px] text-slate-600">
+              Arrivée estimée : ~{tracking.etaMinutes} min ({tracking.progressPercent}%)
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-slate-500">
+              {tracking.lat.toFixed(5)}, {tracking.lng.toFixed(5)}
+            </p>
+          </div>
+        </InfoWindow>
+      )}
+    </>
+  );
+};
+
 export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthenticated }) => {
+  const gmpQuotaExceeded = useGmpQuotaExceeded();
+  const useGoogleMaps = hasGoogleMapsApiKey && !gmpQuotaExceeded;
+
   const isShipped = order.status === 'ready' || (order.status as string) === 'expédiée';
   const [tracking, setTracking] = useState<DeliveryTrackingLocation | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
   const [livePolling, setLivePolling] = useState(true);
+  const [fitTrigger, setFitTrigger] = useState(0);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -203,6 +397,10 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
   }, [isShipped, livePolling, fetchTrackingCoordinates]);
 
   const syncTrackingOverlays = useCallback((loc: DeliveryTrackingLocation, fitRoute = false) => {
+    if (useGoogleMaps) {
+      if (fitRoute) setFitTrigger((c) => c + 1);
+      return;
+    }
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
 
@@ -251,12 +449,17 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
     } else {
       map.easeTo({ center: [loc.lng, loc.lat], duration: 700 });
     }
-  }, []);
+  }, [useGoogleMaps]);
 
-  // Initialize MapLibre GL map when tracking becomes available
+  const hasTracking = tracking !== null;
+
+  // Fallback MapLibre GL map when Google Maps API key is unavailable or quota exceeded
   useEffect(() => {
-    if (!isShipped || !tracking || !mapContainerRef.current) return;
+    if (useGoogleMaps || !isShipped || !hasTracking || !mapContainerRef.current) return;
     if (mapRef.current) return;
+
+    const initialTracking = trackingRef.current;
+    if (!initialTracking) return;
 
     setMapInitError(null);
     hasFittedRef.current = false;
@@ -266,7 +469,7 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
       map = new maplibregl.Map({
         container: mapContainerRef.current,
         style: MAP_STYLE,
-        center: [tracking.lng, tracking.lat],
+        center: [initialTracking.lng, initialTracking.lat],
         zoom: 14,
         attributionControl: { compact: true },
       });
@@ -274,7 +477,7 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
       setMapInitError(
         err instanceof Error
           ? `Carte WebGL indisponible : ${err.message}`
-          : 'Impossible d’initialiser la carte MapLibre.',
+          : 'Impossible d’initialiser la carte de suivi.',
       );
       return;
     }
@@ -378,13 +581,13 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
       map.remove();
       mapRef.current = null;
     };
-  }, [isShipped, order.id, tracking !== null, syncTrackingOverlays]);
+  }, [useGoogleMaps, isShipped, order.id, hasTracking, syncTrackingOverlays]);
 
   useEffect(() => {
-    if (tracking) {
+    if (!useGoogleMaps && tracking) {
       syncTrackingOverlays(tracking, false);
     }
-  }, [tracking, syncTrackingOverlays]);
+  }, [useGoogleMaps, tracking, syncTrackingOverlays]);
 
   if (!isShipped) {
     return (
@@ -400,8 +603,9 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                 La commande est actuellement au stade{' '}
-                <strong>{order.status === 'completed' ? 'Livrée' : 'Préparation'}</strong>. La carte MapLibre
-                s’active dès que le coursier prend la route (<strong>Expédiée</strong>).
+                <strong>{order.status === 'completed' ? 'Livrée' : 'Préparation'}</strong>. La carte{' '}
+                {useGoogleMaps ? 'Google Maps' : 'interactive'} s’active dès que le coursier prend la route (
+                <strong>Expédiée</strong>).
               </p>
             </div>
           </div>
@@ -427,7 +631,7 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
     >
       {/* Top Interactive Map Area */}
       {tracking ? (
-        mapInitError ? (
+        !useGoogleMaps && mapInitError ? (
           <div className="flex h-[240px] w-full flex-col items-center justify-center bg-[#FAFBFD] px-4 text-center text-xs dark:bg-slate-900">
             <MapPin className="h-7 w-7 text-[#F97316]" />
             <p className="mt-2 font-bold text-[#14161A] dark:text-slate-100">
@@ -437,11 +641,39 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order, isAuthe
           </div>
         ) : (
           <div className="relative h-[300px] sm:h-[320px] w-full bg-[#F3F6FB] dark:bg-slate-950">
-            <div
-              ref={mapContainerRef}
-              className="h-full w-full"
-              aria-label={`Carte MapLibre de suivi pour ${order.orderNumber}`}
-            />
+            {useGoogleMaps ? (
+              <APIProvider
+                apiKey={GOOGLE_MAPS_API_KEY}
+                language={GOOGLE_MAPS_LANGUAGE}
+                region={GOOGLE_MAPS_REGION}
+                libraries={['marker', 'maps']}
+              >
+                <div
+                  className="h-full w-full"
+                  aria-label={`Carte Google Maps de suivi pour ${order.orderNumber}`}
+                >
+                  <GoogleMap
+                    mapId={GOOGLE_MAPS_MAP_ID}
+                    internalUsageAttributionIds={GOOGLE_MAPS_ATTRIBUTION_IDS}
+                    defaultCenter={{ lat: tracking.lat, lng: tracking.lng }}
+                    defaultZoom={14}
+                    gestureHandling="greedy"
+                    mapTypeControl={false}
+                    streetViewControl={false}
+                    fullscreenControl={false}
+                    style={{ width: '100%', height: '100%' }}
+                  >
+                    <GoogleDeliveryOverlays tracking={tracking} fitTrigger={fitTrigger} />
+                  </GoogleMap>
+                </div>
+              </APIProvider>
+            ) : (
+              <div
+                ref={mapContainerRef}
+                className="h-full w-full"
+                aria-label={`Carte de suivi pour ${order.orderNumber}`}
+              />
+            )}
 
             {/* Floating Top-Left Live Vehicle HUD */}
             <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-2 rounded-2xl bg-[#14161A]/90 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg backdrop-blur">

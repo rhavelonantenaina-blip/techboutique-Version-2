@@ -175,13 +175,13 @@ export function LibraryView() {
               <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">{reader.asset.title}</h3>
               <button type="button" onClick={() => setReader(null)} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
             </div>
-            {reader.asset.type === 'PDF' && (
+            {reader.asset.type === 'PDF' && reader.url && (
               <iframe title={reader.asset.title} src={reader.url} className="h-[70vh] w-full rounded-lg border border-slate-200" />
             )}
-            {reader.asset.type === 'VIDEO' && (
+            {reader.asset.type === 'VIDEO' && reader.url && (
               <video controls className="w-full rounded-lg" src={reader.url} onEnded={() => void saveProgress(reader.asset.id, 0, 100)} />
             )}
-            {reader.asset.type === 'AUDIO' && (
+            {reader.asset.type === 'AUDIO' && reader.url && (
               <audio controls className="w-full" src={reader.url} onEnded={() => void saveProgress(reader.asset.id, 0, 100)} />
             )}
             {(reader.asset.type === 'FORMATION' || reader.asset.type === 'ZIP') && (

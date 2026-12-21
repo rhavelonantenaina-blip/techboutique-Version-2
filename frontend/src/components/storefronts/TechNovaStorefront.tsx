@@ -190,12 +190,18 @@ export const TechNovaStorefront: React.FC<StorefrontProps> = ({
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-white dark:bg-slate-800/80">
           <button type="button" onClick={() => onOpenProduct(prod.id)} className="h-full w-full text-left">
-            <img
-              src={prod.images[0] || store.image}
-              alt={prod.name}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-            />
+            {(prod.images[0] || store.image) ? (
+              <img
+                src={prod.images[0] || store.image}
+                alt={prod.name}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-slate-300">
+                <Laptop className="h-8 w-8" />
+              </div>
+            )}
           </button>
 
           {discountPct > 0 ? (
@@ -382,12 +388,18 @@ export const TechNovaStorefront: React.FC<StorefrontProps> = ({
 
             <div className="relative lg:col-span-6">
               <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-white/80 bg-white/60 shadow-[0_18px_40px_rgba(15,23,42,0.12)] dark:border-slate-700 dark:bg-slate-800">
-                <img
-                  src={store.image}
-                  alt={store.name}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
+                {store.image ? (
+                  <img
+                    src={store.image}
+                    alt={store.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-slate-300">
+                    <Laptop className="h-12 w-12" />
+                  </div>
+                )}
                 {/* Circular Quality Seal matching Elexy Hero */}
                 <div className="absolute top-4 right-4 flex h-20 w-20 flex-col items-center justify-center rounded-full border-2 border-white/80 bg-[#0B0F19]/90 p-2 text-center text-white shadow-lg">
                   <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
@@ -424,12 +436,14 @@ export const TechNovaStorefront: React.FC<StorefrontProps> = ({
               </div>
 
               <div className="relative mt-5 aspect-[16/10] w-full overflow-hidden rounded-xl bg-white/80 dark:bg-slate-800">
-                <img
-                  src={card.image}
-                  alt={card.title}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
+                {card.image && (
+                  <img
+                    src={card.image}
+                    alt={card.title}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                )}
                 <span className="absolute right-2.5 bottom-2.5 rounded bg-white/95 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#0F172A] shadow-2xs dark:bg-slate-900/95 dark:text-[#FACC15]">
                   {card.badge}
                 </span>
@@ -468,12 +482,18 @@ export const TechNovaStorefront: React.FC<StorefrontProps> = ({
                     }`}
                   >
                     <div className="h-20 w-20 overflow-hidden rounded-full bg-white ring-4 ring-white shadow-sm dark:bg-slate-800 dark:ring-slate-800">
-                      <img
-                        src={catProdImg}
-                        alt={cat.name}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
-                      />
+                      {catProdImg ? (
+                        <img
+                          src={catProdImg}
+                          alt={cat.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-300">
+                          <Laptop className="h-7 w-7" />
+                        </div>
+                      )}
                     </div>
                     <h3 className="mt-3 line-clamp-1 font-display text-xs font-bold text-[#0F172A] dark:text-slate-100">
                       {cat.name}
@@ -519,12 +539,18 @@ export const TechNovaStorefront: React.FC<StorefrontProps> = ({
             <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               <div className="relative lg:col-span-6">
                 <div className="relative aspect-[16/10] overflow-hidden rounded-2xl bg-white p-3 shadow-md dark:bg-slate-800">
-                  <img
-                    src={spotlightProduct.images[0] || store.image}
-                    alt={spotlightProduct.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full rounded-xl object-cover"
-                  />
+                  {(spotlightProduct.images[0] || store.image) ? (
+                    <img
+                      src={spotlightProduct.images[0] || store.image}
+                      alt={spotlightProduct.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full rounded-xl object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center rounded-xl bg-slate-100 text-slate-300">
+                      <Laptop className="h-10 w-10" />
+                    </div>
+                  )}
                   <div className="absolute top-5 left-5 flex h-14 w-14 flex-col items-center justify-center rounded-full bg-[#0F172A] text-white shadow-md">
                     <span className="text-xs font-extrabold tabular-nums">
                       {spotlightProduct.discountPercent ? `-${spotlightProduct.discountPercent}%` : 'TOP'}
@@ -736,12 +762,18 @@ export const TechNovaStorefront: React.FC<StorefrontProps> = ({
                       onClick={() => onOpenProduct(prod.id)}
                       className="mt-4 aspect-[16/10] w-full overflow-hidden rounded-xl bg-white dark:bg-slate-800"
                     >
-                      <img
-                        src={prod.images[0] || store.image}
-                        alt={prod.name}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
-                      />
+                      {(prod.images[0] || store.image) ? (
+                        <img
+                          src={prod.images[0] || store.image}
+                          alt={prod.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-300">
+                          <Laptop className="h-8 w-8" />
+                        </div>
+                      )}
                     </button>
 
                     {/* Clean Architectural Countdown Tile Row */}

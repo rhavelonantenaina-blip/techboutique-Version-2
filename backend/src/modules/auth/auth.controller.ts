@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { clearStaffSessionCookies, parseCookies } from '../../legacy/security/security.ts';
+import { clearStaffSessionCookies, parseCookies, sessionCookieOptions } from '../../legacy/security/security.ts';
 import { AuthService } from './auth.service.ts';
 import { StaffLoginDto } from './dto/staff-login.dto.ts';
 
@@ -20,9 +20,9 @@ export class AuthController {
       return;
     }
 
-    const secure = process.env.NODE_ENV === 'production';
-    response.cookie('tb_session', result.token, { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 8 * 3600 * 1000 });
-    response.cookie('tb_csrf', result.csrfToken, { httpOnly: false, sameSite: 'lax', secure, path: '/', maxAge: 8 * 3600 * 1000 });
+    const maxAge = 8 * 3600 * 1000;
+    response.cookie('tb_session', result.token, sessionCookieOptions(request, { httpOnly: true, maxAge }));
+    response.cookie('tb_csrf', result.csrfToken, sessionCookieOptions(request, { httpOnly: false, maxAge }));
     response.status(200).json({ user: result.user, token: result.token, csrfToken: result.csrfToken });
   }
 
@@ -35,7 +35,7 @@ export class AuthController {
       revocationFailed = true;
       console.error('[auth] Staff logout revocation failed:', error);
     } finally {
-      clearStaffSessionCookies(response);
+      clearStaffSessionCookies(response, request);
     }
 
     if (revocationFailed) {

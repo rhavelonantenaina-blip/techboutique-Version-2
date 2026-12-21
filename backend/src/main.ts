@@ -14,7 +14,7 @@ import { PostgresPersistence } from './infrastructure/persistence/postgres.persi
 import { shouldUsePostgres } from './infrastructure/persistence/postgres.config.ts';
 import { BackupScheduler } from './infrastructure/persistence/backup.scheduler.ts';
 
-const port = 3000;
+const port = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 export interface NestApplicationOptions {
@@ -24,6 +24,7 @@ export interface NestApplicationOptions {
 export async function createNestApplication(options: NestApplicationOptions = {}): Promise<NestExpressApplication> {
   const application = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, abortOnError: false });
   const expressApplication = application.getHttpAdapter().getInstance() as Express;
+  expressApplication.set('trust proxy', 1);
   expressApplication.disable('x-powered-by');
   // Messaging attachments (photos/files/videos) are uploaded as base64 JSON and
   // need a larger body limit than the default API payloads.
@@ -102,6 +103,7 @@ export async function bootstrap(options: { port?: number; serveFrontend?: boolea
         '[bootstrap] PostgreSQL is configured but unavailable — continuing with local store:',
         message,
       );
+      dbStore.fallbackToLocalSqlite();
     }
   }
 

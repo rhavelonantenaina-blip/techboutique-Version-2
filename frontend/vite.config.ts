@@ -48,7 +48,12 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(moduleId: string) {
-            if (moduleId.includes('/node_modules/maplibre-gl/')) return 'maps';
+            if (
+              moduleId.includes('/node_modules/maplibre-gl/') ||
+              moduleId.includes('/node_modules/@vis.gl/react-google-maps/')
+            ) {
+              return 'maps';
+            }
             if (moduleId.includes('/node_modules/recharts/')) return 'charts';
             return undefined;
           },

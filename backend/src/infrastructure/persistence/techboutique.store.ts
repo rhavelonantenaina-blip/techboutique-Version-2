@@ -138,6 +138,7 @@ import {
   INITIAL_STOCK,
   INITIAL_STORES,
   INITIAL_VARIANTS,
+  STORE_IMAGES,
   getCatalogProductCover,
 } from '../../../../shared/catalog.seed.ts';
 import {
@@ -270,7 +271,7 @@ export class TechBoutiqueStore {
    * configured, no local database file is opened: PostgreSQL is the sole
    * durable store and these arrays are only the process working set.
    */
-  readonly db: SqlitePersistence | null;
+  db: SqlitePersistence | null;
   private remotePersistence: PostgresPersistence | null = null;
   private remoteSyncQueued = false;
   private remoteSyncing = false;
@@ -438,6 +439,10 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       this.catalogVersion = loaded.catalogVersion;
       this.settings = loaded.settings;
       let needsSave = this.reconcileLoyaltyPoints();
+      if (this.seedMode === 'real') {
+        if (this.reconcileRealStoreData()) needsSave = true;
+        if (this.reconcileRealStoreAdmins()) needsSave = true;
+      }
       if (this.promoCampaigns.length === 0 && this.seedMode !== 'none') {
         this.seedPromoCampaigns();
         needsSave = true;
@@ -446,6 +451,39 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         this.save();
       }
     } else if (this.db) {
+      this.initializeFreshState();
+      this.save();
+    }
+    this.ensureCatalogImages();
+  }
+
+  /**
+   * Falls back to local SQLite when PostgreSQL is configured in the environment
+   * (e.g. DATABASE_URL) but unreachable at runtime (such as in sandboxed dev containers).
+   */
+  fallbackToLocalSqlite(dbPath?: string): void {
+    if (this.db) return;
+    const sqlite = new SqlitePersistence(dbPath);
+    this.db = sqlite;
+    if (!dbPath) {
+      setSessionSecretProvider(() => sqlite.getOrCreateSessionSecret());
+    }
+    const loaded = sqlite.loadState();
+    if (loaded) {
+      this.hydrateFromState(loaded);
+      let needsSave = this.reconcileLoyaltyPoints();
+      if (this.seedMode === 'real') {
+        if (this.reconcileRealStoreData()) needsSave = true;
+        if (this.reconcileRealStoreAdmins()) needsSave = true;
+      }
+      if (this.promoCampaigns.length === 0 && this.seedMode !== 'none') {
+        this.seedPromoCampaigns();
+        needsSave = true;
+      }
+      if (needsSave) {
+        this.save();
+      }
+    } else {
       this.initializeFreshState();
       this.save();
     }
@@ -526,51 +564,441 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   // M01 — Seed des vraies boutiques (production, sans démo)
   private seedRealBoutiques(): void {
     const now = new Date().toISOString();
-    const real: Array<{ name: string; city: string; phone: string; address: string; description: string; slug: string }> = [
-      { name: 'ModaStyle Fianarantsoa', city: 'Fianarantsoa', phone: '034 73 777 66', address: 'Anjoma Center, Box 12, Fianarantsoa', description: 'Vêtements, chaussures, sacs et accessoires de mode pour hommes, femmes et enfants.', slug: 'modastyle-fianarantsoa' },
-      { name: 'Urban Shoes Analakely', city: 'Antananarivo', phone: '034 00 000 02', address: 'Rue de France, Analakely, Antananarivo', description: 'Baskets, chaussures de ville, sandales et accessoires tendance.', slug: 'urban-shoes-analakely' },
-      { name: 'TechNova Informatique', city: 'Fianarantsoa', phone: '034 00 000 03', address: 'Rue du Commerce, Anjoma, Fianarantsoa', description: 'Ordinateurs, imprimantes, claviers, souris, accessoires informatiques et bureautiques.', slug: 'technova-informatique' },
-      { name: 'InfoConnect Tana', city: 'Antananarivo', phone: '034 00 000 04', address: 'Avenue de l’Indépendance, Analakely, Antananarivo', description: 'Routeurs Wi-Fi, équipements réseau, caméras IP, câbles et accessoires.', slug: 'infoconnect-tana' },
-      { name: 'DigiMedia Store', city: 'Fianarantsoa', phone: '034 00 000 05', address: 'Ambalapaiso, Fianarantsoa', description: 'Livres PDF, ebooks, guides pratiques, supports de formation et documents numériques.', slug: 'digimedia-store' },
-      { name: 'MediaLearn Digital', city: 'Antananarivo', phone: '034 00 000 06', address: 'Ankorondrano, Antananarivo', description: 'Formations vidéo, cours audio, tutoriels, contenus éducatifs et multimédias.', slug: 'medialearn-digital' },
+    const renewalDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const real: Array<{
+      name: string;
+      city: string;
+      phone: string;
+      address: string;
+      description: string;
+      specialty: string;
+      slug: string;
+      image: string;
+      subscriptionPlan: SubscriptionPlan;
+      avgDispatchHours: number;
+      openingHours?: string;
+    }> = [
+      {
+        name: 'ModaStyle Fianarantsoa',
+        city: 'Fianarantsoa',
+        phone: '034 73 777 66',
+        address: 'Anjoma Center, Box 12, Fianarantsoa',
+        description: 'Vêtements, chaussures, sacs et accessoires de mode pour hommes, femmes et enfants.',
+        specialty: 'Vêtements, pantalons, casquettes & accessoires',
+        slug: 'modastyle-fianarantsoa',
+        image: STORE_IMAGES.modastyle,
+        subscriptionPlan: 'professionnel',
+        avgDispatchHours: 4,
+      },
+      {
+        name: 'Urban Shoes Analakely',
+        city: 'Antananarivo',
+        phone: '034 00 000 02',
+        address: 'Rue de France, Analakely, Antananarivo',
+        description: 'Baskets, chaussures de ville, sandales et accessoires tendance.',
+        specialty: 'Chaussures et baskets',
+        slug: 'urban-shoes-analakely',
+        image: STORE_IMAGES.urbanshoes,
+        subscriptionPlan: 'professionnel',
+        avgDispatchHours: 3,
+      },
+      {
+        name: 'TechNova Informatique',
+        city: 'Fianarantsoa',
+        phone: '034 00 000 03',
+        address: 'Rue du Commerce, Anjoma, Fianarantsoa',
+        description: 'Ordinateurs, imprimantes, claviers, souris, accessoires informatiques et bureautiques.',
+        specialty: 'Matériel informatique',
+        slug: 'technova-informatique',
+        image: STORE_IMAGES.technova,
+        subscriptionPlan: 'entreprise',
+        avgDispatchHours: 2,
+      },
+      {
+        name: 'InfoConnect Tana',
+        city: 'Antananarivo',
+        phone: '034 00 000 04',
+        address: 'Avenue de l’Indépendance, Analakely, Antananarivo',
+        description: 'Routeurs Wi-Fi, équipements réseau, caméras IP, câbles et accessoires.',
+        specialty: 'Réseau, routeurs et sécurité',
+        slug: 'infoconnect-tana',
+        image: STORE_IMAGES.infoconnect,
+        subscriptionPlan: 'entreprise',
+        avgDispatchHours: 3,
+      },
+      {
+        name: 'DigiMedia Store',
+        city: 'Fianarantsoa',
+        phone: '034 00 000 05',
+        address: 'Ambalapaiso, Fianarantsoa',
+        description: 'Livres PDF, ebooks, guides pratiques, supports de formation et documents numériques.',
+        specialty: 'Ebooks, documents et contenus numériques',
+        slug: 'digimedia-store',
+        image: STORE_IMAGES.digimedia,
+        subscriptionPlan: 'essentiel',
+        avgDispatchHours: 0,
+      },
+      {
+        name: 'MediaLearn Digital',
+        city: 'Antananarivo',
+        phone: '034 00 000 06',
+        address: 'Ankorondrano, Antananarivo',
+        description: 'Formations vidéo, cours audio, tutoriels, contenus éducatifs et multimédias.',
+        specialty: 'Formations et contenus éducatifs',
+        slug: 'medialearn-digital',
+        image: STORE_IMAGES.medialearn,
+        subscriptionPlan: 'professionnel',
+        avgDispatchHours: 0,
+      },
+      {
+        name: 'Techzone IT Solution',
+        city: 'Fianarantsoa',
+        phone: '+261 34 00 000 00',
+        address: 'Anjoma Center, Fianarantsoa',
+        description: 'Siège Techzone IT Solution',
+        specialty: 'IT',
+        slug: 'techzone-it-solution',
+        image: STORE_IMAGES.technova,
+        subscriptionPlan: 'entreprise',
+        avgDispatchHours: 3,
+        openingHours: 'Lun - Sam',
+      },
     ];
     for (const r of real) {
-      if (this.stores.some((s) => s.slug === r.slug)) continue;
-      this.stores.push({
-        id: `store-${crypto.randomUUID().slice(0, 8)}`,
-        slug: r.slug,
-        name: r.name,
-        city: r.city,
-        specialty: '',
-        description: r.description,
-        status: 'active',
-        image: '',
-        subscriptionPlan: 'essentiel',
-        published: true,
-        address: r.address,
-        phone: r.phone,
-        lifecycle: 'ACTIVE',
-        createdAt: now,
-      });
+      let store = this.stores.find((s) => s.slug === r.slug);
+      if (!store) {
+        store = {
+          id: `store-${crypto.randomUUID().slice(0, 8)}`,
+          slug: r.slug,
+          name: r.name,
+          city: r.city,
+          specialty: r.specialty,
+          description: r.description,
+          status: 'active',
+          image: r.image,
+          subscriptionPlan: r.subscriptionPlan,
+          published: true,
+          address: r.address,
+          phone: r.phone,
+          ...(r.openingHours ? { openingHours: r.openingHours } : {}),
+          verified: true,
+          rating: 4.8,
+          responseRate: 98,
+          avgDispatchHours: r.avgDispatchHours,
+          lifecycle: 'ACTIVE',
+          createdAt: now,
+        };
+        this.stores.push(store);
+      }
+      if (!this.subscriptions.some((sub) => sub.storeId === store.id)) {
+        const planCatalog = getSubscriptionPlanCatalog(store.subscriptionPlan);
+        this.subscriptions.push({
+          id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+          storeId: store.id,
+          storeName: store.name,
+          plan: store.subscriptionPlan,
+          monthlyFee: planCatalog?.monthlyFee ?? 0,
+          annualFee: planCatalog?.annualFee ?? 0,
+          status: 'active',
+          renewalDate,
+          quotaUsers: planCatalog?.quotaUsers ?? 1,
+          quotaProducts: planCatalog?.quotaProducts ?? null,
+          quotaSales: planCatalog?.quotaSales ?? null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
     }
   }
 
+  private getStoreAdminPreset(slug: string): { id: string; name: string; email: string; password: string } | null {
+    const presets: Record<string, { id: string; name: string; email: string; password: string }> = {
+      'technova-informatique': {
+        id: 'usr-admin-technova',
+        name: 'Miora Rakoto (Admin TechNova)',
+        email: 'admin.technova@techboutique.mg',
+        password: 'AdminNova2026!',
+      },
+      'infoconnect-tana': {
+        id: 'usr-admin-infoconnect',
+        name: 'Admin InfoConnect Tana',
+        email: 'admin.infoconnect@techboutique.mg',
+        password: 'AdminInfo2026!',
+      },
+      'modastyle-fianarantsoa': {
+        id: 'usr-admin-modastyle',
+        name: 'Fanja Randria (Admin ModaStyle)',
+        email: 'admin.modastyle@techboutique.mg',
+        password: 'AdminModa2026!',
+      },
+      'urban-shoes-analakely': {
+        id: 'usr-admin-urbanshoes',
+        name: 'Admin Urban Shoes Analakely',
+        email: 'admin.urbanshoes@techboutique.mg',
+        password: 'AdminUrban2026!',
+      },
+      'digimedia-store': {
+        id: 'usr-admin-digimedia',
+        name: 'Admin DigiMedia Store',
+        email: 'admin.digimedia@techboutique.mg',
+        password: 'AdminDigi2026!',
+      },
+      'medialearn-digital': {
+        id: 'usr-admin-medialearn',
+        name: 'Admin MediaLearn Digital',
+        email: 'admin.medialearn@techboutique.mg',
+        password: 'AdminMedia2026!',
+      },
+      'techzone-it-solution': {
+        id: 'usr-admin-techzone',
+        name: 'Admin Techzone IT Solution',
+        email: 'admin.techzone-it-solution@techboutique.mg',
+        password: 'Admin2026!',
+      },
+    };
+    return presets[slug] ?? null;
+  }
+
   private seedRealAdmins(): void {
-    const pwd = process.env.SEED_SUPERADMIN_PASSWORD ?? 'NouveauMotDePasse2026!';
+    const fallbackPwd = process.env.SEED_SUPERADMIN_PASSWORD ?? 'AdminBoutique2026!';
     for (const s of this.stores) {
+      const preset = this.getStoreAdminPreset(s.slug);
+      const targetEmail = (preset?.email ?? `admin.${s.slug}@techboutique.mg`).toLowerCase();
+      if (this.staffUsers.some((u) => u.email.toLowerCase() === targetEmail)) continue;
       if (this.staffUsers.some((u) => u.role === 'ADMIN' && u.storeIds.includes(s.id))) continue;
-      const uid = `usr-${crypto.randomUUID().slice(0, 8)}`;
       this.staffUsers.push({
-        id: uid,
-        name: `Admin ${s.name}`,
-        email: `admin.${s.slug}@techboutique.mg`,
+        id: preset?.id ?? `usr-${crypto.randomUUID().slice(0, 8)}`,
+        name: preset?.name ?? `Admin ${s.name}`,
+        email: targetEmail,
         role: 'ADMIN',
         storeIds: [s.id],
         permissions: ROLE_PERMISSIONS.ADMIN,
         active: true,
-        passwordHash: hashPassword(pwd),
+        passwordHash: hashPassword(preset?.password ?? fallbackPwd),
       });
     }
+  }
+
+  private reconcileRealStoreData(): boolean {
+    let changed = false;
+    const storeImageBySlug: Record<string, string> = {
+      'modastyle-fianarantsoa': STORE_IMAGES.modastyle,
+      'urban-shoes-analakely': STORE_IMAGES.urbanshoes,
+      'technova-informatique': STORE_IMAGES.technova,
+      'infoconnect-tana': STORE_IMAGES.infoconnect,
+      'digimedia-store': STORE_IMAGES.digimedia,
+      'medialearn-digital': STORE_IMAGES.medialearn,
+      'techzone-it-solution': STORE_IMAGES.technova,
+    };
+    const now = new Date().toISOString();
+    const renewalDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    // Ensure the 7th official store (Techzone IT Solution) exists even on already-seeded real DBs
+    const hasTechzoneStore = this.stores.some(
+      (s) =>
+        s.slug === 'techzone-it-solution' ||
+        s.name.trim().toLowerCase() === 'techzone it solution',
+    );
+    if (!hasTechzoneStore) {
+      this.stores.push({
+        id: 'store-techzone-it-solution',
+        slug: 'techzone-it-solution',
+        name: 'Techzone IT Solution',
+        city: 'Fianarantsoa',
+        specialty: 'IT',
+        description: 'Siège Techzone IT Solution',
+        status: 'active',
+        image: STORE_IMAGES.technova,
+        subscriptionPlan: 'entreprise',
+        published: true,
+        address: 'Anjoma Center, Fianarantsoa',
+        phone: '+261 34 00 000 00',
+        openingHours: 'Lun - Sam',
+        verified: true,
+        rating: 4.8,
+        responseRate: 98,
+        avgDispatchHours: 3,
+        lifecycle: 'ACTIVE',
+        createdAt: now,
+      });
+      changed = true;
+    }
+
+    for (const s of this.stores) {
+      if (!s.image?.trim() && storeImageBySlug[s.slug]) {
+        s.image = storeImageBySlug[s.slug];
+        changed = true;
+      }
+      if (!this.subscriptions.some((sub) => sub.storeId === s.id)) {
+        const planCatalog = getSubscriptionPlanCatalog(s.subscriptionPlan);
+        this.subscriptions.push({
+          id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+          storeId: s.id,
+          storeName: s.name,
+          plan: s.subscriptionPlan,
+          monthlyFee: planCatalog?.monthlyFee ?? 0,
+          annualFee: planCatalog?.annualFee ?? 0,
+          status: 'active',
+          renewalDate,
+          quotaUsers: planCatalog?.quotaUsers ?? 1,
+          quotaProducts: planCatalog?.quotaProducts ?? null,
+          quotaSales: planCatalog?.quotaSales ?? null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        changed = true;
+      }
+    }
+
+    const catBannerBySlug: Record<string, string> = {
+      mode: STORE_IMAGES.modastyle,
+      chaussures: STORE_IMAGES.urbanshoes,
+      informatique: STORE_IMAGES.technova,
+      reseau: STORE_IMAGES.infoconnect,
+      'ebooks-pdf': STORE_IMAGES.digimedia,
+      formations: STORE_IMAGES.medialearn,
+    };
+    for (const c of this.categories) {
+      if (!c.bannerUrl?.trim() && catBannerBySlug[c.slug]) {
+        c.bannerUrl = catBannerBySlug[c.slug];
+        changed = true;
+      }
+    }
+
+    for (const p of this.products) {
+      const store = this.stores.find((s) => s.id === p.storeId);
+      if (!store) continue;
+      if (!p.published && p.status === 'active' && !this.variants.some((v) => v.productId === p.id)) {
+        p.published = true;
+        p.marketplaceVisible = true;
+        if (!Array.isArray(p.channels) || p.channels.length === 0) {
+          p.channels = ['marketplace', 'pos', 'b2b'];
+        }
+        changed = true;
+      }
+      if (!this.variants.some((v) => v.productId === p.id)) {
+        const variantId = `var-${crypto.randomUUID().slice(0, 8)}`;
+        this.variants.push({
+          id: variantId,
+          productId: p.id,
+          storeId: p.storeId,
+          sku: `${p.sku || p.id.toUpperCase()}-V1`,
+          barcode: `${p.barcode || '200000000000'}1`,
+          name: 'Standard',
+          color: 'Standard',
+          price: p.price,
+          status: 'active',
+          attributes: {},
+        });
+        if (p.type === 'physical' && !this.stock.some((st) => st.productId === p.id)) {
+          this.stock.push({
+            id: `stk-${crypto.randomUUID().slice(0, 8)}`,
+            productId: p.id,
+            variantId,
+            storeId: p.storeId,
+            available: 15,
+            reserved: 0,
+            incoming: 0,
+            blocked: 0,
+            alertThreshold: 3,
+          });
+        }
+        changed = true;
+      }
+      if (!this.offers.some((o) => o.productId === p.id)) {
+        this.offers.push({
+          id: `off-${p.id}`,
+          productId: p.id,
+          storeId: p.storeId,
+          storeName: store.name,
+          storeCity: store.city,
+          verified: Boolean(store.verified ?? true),
+          responseRate: store.responseRate ?? 98,
+          price: p.price,
+          stock: p.type === 'physical' ? 15 : 999,
+          dispatchDays: p.type === 'physical' ? 1 : 0,
+          deliveryFee: p.type === 'physical' ? 8000 : 0,
+          condition: 'Neuf',
+          warranty: p.warranty || 'Garantie boutique 12 mois',
+          returnPolicy: p.returnPolicy || 'Retours sous 14 jours',
+        });
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private reconcileRealStoreAdmins(): boolean {
+    let changed = false;
+    const legacyFallbacks = [
+      process.env.SEED_SUPERADMIN_PASSWORD,
+      process.env.BOOTSTRAP_SUPERADMIN_PASSWORD,
+      'AdminBoutique2026!',
+      'SuperAdmin2026!',
+    ].filter((v): v is string => Boolean(v && v.trim()));
+
+    for (const s of this.stores) {
+      const normalizedName = s.name.trim().toLowerCase();
+      const preset =
+        this.getStoreAdminPreset(s.slug) ??
+        (normalizedName === 'techzone it solution'
+          ? this.getStoreAdminPreset('techzone-it-solution')
+          : null);
+      if (!preset) continue;
+      const existingCanonical = this.staffUsers.find(
+        (u) => u.email.toLowerCase() === preset.email.toLowerCase(),
+      );
+      if (existingCanonical) {
+        if (!existingCanonical.storeIds.includes(s.id)) {
+          existingCanonical.storeIds = [s.id];
+          changed = true;
+        }
+        if (!existingCanonical.active) {
+          existingCanonical.active = true;
+          changed = true;
+        }
+        if (existingCanonical.role !== 'ADMIN') {
+          existingCanonical.role = 'ADMIN';
+          existingCanonical.permissions = ROLE_PERMISSIONS.ADMIN;
+          changed = true;
+        }
+        if (!verifyPassword(preset.password, existingCanonical.passwordHash)) {
+          const usesLegacyFallback = legacyFallbacks.some((fallback) =>
+            verifyPassword(fallback, existingCanonical.passwordHash),
+          );
+          if (usesLegacyFallback) {
+            existingCanonical.passwordHash = hashPassword(preset.password);
+            changed = true;
+          }
+        }
+        continue;
+      }
+      const legacySlugAdmin = this.staffUsers.find(
+        (u) => u.role === 'ADMIN' && u.email.toLowerCase() === `admin.${s.slug}@techboutique.mg`,
+      );
+      if (legacySlugAdmin) {
+        legacySlugAdmin.name = preset.name;
+        legacySlugAdmin.email = preset.email;
+        legacySlugAdmin.storeIds = [s.id];
+        legacySlugAdmin.permissions = ROLE_PERMISSIONS.ADMIN;
+        legacySlugAdmin.active = true;
+        legacySlugAdmin.passwordHash = hashPassword(preset.password);
+        changed = true;
+      } else {
+        this.staffUsers.push({
+          id: preset.id,
+          name: preset.name,
+          email: preset.email,
+          role: 'ADMIN',
+          storeIds: [s.id],
+          permissions: ROLE_PERMISSIONS.ADMIN,
+          active: true,
+          passwordHash: hashPassword(preset.password),
+        });
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   private seedSuperadminOnly(): void {
@@ -579,16 +1007,25 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       this.bootstrapProductionSuperadmin();
       return;
     }
-    const email = process.env.SEED_SUPERADMIN_EMAIL ?? 'superadmin@techboutique.mg';
+    const email = (
+      process.env.SEED_SUPERADMIN_EMAIL?.trim() ||
+      process.env.BOOTSTRAP_SUPERADMIN_EMAIL?.trim() ||
+      'superadmin@techboutique.mg'
+    ).toLowerCase();
+    const password =
+      process.env.SEED_SUPERADMIN_PASSWORD ||
+      process.env.BOOTSTRAP_SUPERADMIN_PASSWORD ||
+      'SuperAdmin2026!';
+    const name = process.env.BOOTSTRAP_SUPERADMIN_NAME?.trim() || 'Superadmin';
     this.staffUsers.push({
       id: 'usr-superadmin',
-      name: 'Superadmin',
+      name,
       email,
       role: 'SUPERADMIN',
       storeIds: [],
       permissions: ROLE_PERMISSIONS.SUPERADMIN,
       active: true,
-      passwordHash: hashPassword(process.env.SEED_SUPERADMIN_PASSWORD ?? crypto.randomUUID() + crypto.randomUUID()),
+      passwordHash: hashPassword(password),
     });
   }
 
@@ -612,7 +1049,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   seedRealCatalog(): void {
     if (this.products.length > 0) return;
     const now = new Date().toISOString();
-    const cat = (name: string, slug: string, parentId: string | null = null): Category => ({
+    const cat = (name: string, slug: string, bannerUrl: string, parentId: string | null = null): Category => ({
       id: `cat-${crypto.randomUUID().slice(0, 8)}`,
       code: slug,
       slug,
@@ -621,59 +1058,165 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       level: parentId ? 1 : 0,
       status: 'active',
       order: this.categories.length,
-      description: '',
-      seoTitle: '',
-      seoDescription: '',
-      metaTitle: '',
-      metaDescription: '',
-      bannerUrl: '',
+      description: `${name} — sélection vérifiée TechBoutique`,
+      seoTitle: `${name} à Madagascar | TechBoutique`,
+      seoDescription: `Découvrez les articles ${name} disponibles chez nos boutiques partenaires.`,
+      metaTitle: `${name} | TechBoutique`,
+      metaDescription: `Catalogue ${name} TechBoutique`,
+      bannerUrl,
       showInMenu: true,
-      showOnHome: false,
-      channels: [],
+      showOnHome: !parentId,
+      channels: ['marketplace', 'pos'],
       attributes: [],
     });
-    const mode = cat('Mode', 'mode');
-    const chaussures = cat('Chaussures', 'chaussures', mode.id);
-    const info = cat('Informatique', 'informatique');
-    const reseau = cat('Réseau', 'reseau', info.id);
-    const ebooks = cat('Ebooks & PDF', 'ebooks');
-    const formations = cat('Formations', 'formations');
+    const mode = cat('Mode', 'mode', STORE_IMAGES.modastyle);
+    const chaussures = cat('Chaussures', 'chaussures', STORE_IMAGES.urbanshoes, mode.id);
+    const info = cat('Informatique', 'informatique', STORE_IMAGES.technova);
+    const reseau = cat('Réseau', 'reseau', STORE_IMAGES.infoconnect, info.id);
+    const ebooks = cat('Ebooks & PDF', 'ebooks', STORE_IMAGES.digimedia);
+    const formations = cat('Formations', 'formations', STORE_IMAGES.medialearn);
     this.categories.push(mode, chaussures, info, reseau, ebooks, formations);
 
     const storeBySlug = (slug: string) => this.stores.find((s) => s.slug === slug);
-    const make = (storeSlug: string, name: string, categoryId: string, price: number, brand: string, image: string) => {
+    let prodIdx = 1;
+    const make = (
+      storeSlug: string,
+      name: string,
+      categoryId: string,
+      price: number,
+      brand: string,
+      image: string,
+      type: 'physical' | 'digital',
+      variantsSpec: Array<{ name: string; color?: string; size?: string; storage?: string; ram?: string; price?: number }>,
+    ) => {
       const store = storeBySlug(storeSlug);
       if (!store) return;
-      this.products.push({
-        id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+      const productId = `prod-${crypto.randomUUID().slice(0, 8)}`;
+      const skuBase = `TB-${storeSlug.slice(0, 4).toUpperCase()}-${String(prodIdx).padStart(3, '0')}`;
+      const product: Product = {
+        id: productId,
         storeId: store.id,
-        name,
-        slug: `${storeSlug}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-        brand,
         categoryId,
-        description: name,
+        reference: `REF-REAL-${String(prodIdx).padStart(4, '0')}`,
+        sku: skuBase,
+        barcode: `200000${String(prodIdx).padStart(7, '0')}`,
+        name,
+        brand,
+        shortDescription: `${name} · ${brand} · ${store.name}`,
+        description: `${name} distribué par ${store.name} (${store.city}). Produit vérifié prêt à être commandé.`,
+        type,
         price,
-        promoPrice: undefined,
-        costPrice: Math.round(price * 0.6),
-        images: [image],
-        attributes: {},
+        tvaRate: 20,
         status: 'active',
-        stockStatus: 'in_stock',
-        sku: `TB-${storeSlug.slice(0, 4).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+        published: true,
+        marketplaceVisible: true,
+        channels: ['marketplace', 'pos', 'b2b'],
+        images: [image],
+        attributes: { marque: brand },
+        isNew: true,
+        isRecommended: true,
+        rating: 4.8,
+        reviewCount: 4,
+        salesCount: 8,
+        warranty: type === 'physical' ? 'Garantie boutique 12 mois' : 'Accès à vie & mises à jour incluses',
+        returnPolicy: type === 'physical' ? 'Retours acceptés sous 14 jours' : 'Support technique inclus',
+        deliveryEstimate: type === 'physical' ? 'Livraison 24h - 48h' : 'Accès immédiat après paiement',
         createdAt: now,
         updatedAt: now,
-      } as unknown as Product);
+      };
+      this.products.push(product);
+
+      variantsSpec.forEach((vSpec, idx) => {
+        const variantId = `var-${crypto.randomUUID().slice(0, 8)}`;
+        const varPrice = vSpec.price ?? price;
+        const variant: ProductVariant = {
+          id: variantId,
+          productId,
+          storeId: store.id,
+          sku: `${skuBase}-V${idx + 1}`,
+          barcode: `200000${String(prodIdx).padStart(5, '0')}${String(idx + 1).padStart(2, '0')}`,
+          name: vSpec.name,
+          color: vSpec.color || 'Standard',
+          size: vSpec.size,
+          storage: vSpec.storage,
+          ram: vSpec.ram,
+          price: varPrice,
+          status: 'active',
+          attributes: {
+            ...(vSpec.color ? { couleur: vSpec.color } : {}),
+            ...(vSpec.size ? { taille: vSpec.size } : {}),
+            ...(vSpec.storage ? { stockage: vSpec.storage } : {}),
+            ...(vSpec.ram ? { ram: vSpec.ram } : {}),
+          },
+        };
+        this.variants.push(variant);
+
+        if (type === 'physical') {
+          this.stock.push({
+            id: `stk-${crypto.randomUUID().slice(0, 8)}`,
+            productId,
+            variantId,
+            storeId: store.id,
+            available: 15,
+            reserved: 0,
+            incoming: 0,
+            blocked: 0,
+            alertThreshold: 3,
+          });
+        }
+      });
+
+      this.offers.push({
+        id: `off-${productId}`,
+        productId,
+        storeId: store.id,
+        storeName: store.name,
+        storeCity: store.city,
+        verified: Boolean(store.verified ?? true),
+        responseRate: store.responseRate ?? 98,
+        price,
+        stock: type === 'physical' ? 15 * variantsSpec.length : 999,
+        dispatchDays: type === 'physical' ? 1 : 0,
+        deliveryFee: type === 'physical' ? 8000 : 0,
+        condition: 'Neuf',
+        warranty: product.warranty || 'Garantie boutique 12 mois',
+        returnPolicy: product.returnPolicy || 'Retours sous 14 jours',
+      });
+      prodIdx++;
     };
-    make('modastyle-fianarantsoa', 'T-shirt coton premium', mode.id, 15000, 'ModaStyle', getCatalogProductCover('store-modastyle', 'T-shirt coton premium'));
-    make('modastyle-fianarantsoa', 'Sac à main cuir', mode.id, 45000, 'ModaStyle', getCatalogProductCover('store-modastyle', 'Sac à main cuir'));
-    make('urban-shoes-analakely', 'Baskets running', chaussures.id, 89000, 'Urban', getCatalogProductCover('store-urbanshoes', 'Baskets running'));
-    make('urban-shoes-analakely', 'Sandales été', chaussures.id, 25000, 'Urban', getCatalogProductCover('store-urbanshoes', 'Sandales été'));
-    make('technova-informatique', 'Ordinateur portable 14 pouces', info.id, 1200000, 'TechNova', getCatalogProductCover('store-technova', 'Ordinateur portable 14 pouces'));
-    make('technova-informatique', 'Imprimante laser', info.id, 350000, 'TechNova', getCatalogProductCover('store-technova', 'Imprimante laser'));
-    make('infoconnect-tana', 'Routeur Wi-Fi 6', reseau.id, 180000, 'InfoConnect', getCatalogProductCover('store-infoconnect', 'Routeur Wi-Fi 6'));
-    make('infoconnect-tana', 'Caméra IP 1080p', reseau.id, 95000, 'InfoConnect', getCatalogProductCover('store-infoconnect', 'Caméra IP 1080p'));
-    make('digimedia-store', 'Guide PDF Marketing', ebooks.id, 5000, 'DigiMedia', getCatalogProductCover('store-digimedia', 'Guide PDF Marketing'));
-    make('medialearn-digital', 'Formation vidéo complète', formations.id, 75000, 'MediaLearn', getCatalogProductCover('store-medialearn', 'Formation vidéo complète'));
+
+    make('modastyle-fianarantsoa', 'T-shirt coton premium', mode.id, 15000, 'ModaStyle', getCatalogProductCover('store-modastyle', 'T-shirt coton premium'), 'physical', [
+      { name: 'Blanc · Taille M', color: 'Blanc', size: 'M' },
+      { name: 'Noir · Taille L', color: 'Noir', size: 'L' },
+    ]);
+    make('modastyle-fianarantsoa', 'Sac à main cuir', mode.id, 45000, 'ModaStyle', getCatalogProductCover('store-modastyle', 'Sac à main cuir'), 'physical', [
+      { name: 'Cognac · Standard', color: 'Cognac' },
+    ]);
+    make('urban-shoes-analakely', 'Baskets running', chaussures.id, 89000, 'Urban', getCatalogProductCover('store-urbanshoes', 'Baskets running'), 'physical', [
+      { name: 'Noir Mat · Pointure 41', color: 'Noir Mat', size: '41' },
+      { name: 'Blanc Cassé · Pointure 42', color: 'Blanc Cassé', size: '42' },
+    ]);
+    make('urban-shoes-analakely', 'Sandales été', chaussures.id, 25000, 'Urban', getCatalogProductCover('store-urbanshoes', 'Sandales été'), 'physical', [
+      { name: 'Cognac · Pointure 40', color: 'Cognac', size: '40' },
+    ]);
+    make('technova-informatique', 'Ordinateur portable 14 pouces', info.id, 1200000, 'TechNova', getCatalogProductCover('store-technova', 'Ordinateur portable 14 pouces'), 'physical', [
+      { name: 'Gris Sidéral · 16 Go · 512 Go SSD', color: 'Gris Sidéral', ram: '16 Go', storage: '512 Go SSD' },
+    ]);
+    make('technova-informatique', 'Imprimante laser', info.id, 350000, 'TechNova', getCatalogProductCover('store-technova', 'Imprimante laser'), 'physical', [
+      { name: 'Blanc · Réseau Wi-Fi', color: 'Blanc' },
+    ]);
+    make('infoconnect-tana', 'Routeur Wi-Fi 6', reseau.id, 180000, 'InfoConnect', getCatalogProductCover('store-infoconnect', 'Routeur Wi-Fi 6'), 'physical', [
+      { name: 'Noir Graphite · AX3000', color: 'Noir Graphite' },
+    ]);
+    make('infoconnect-tana', 'Caméra IP 1080p', reseau.id, 95000, 'InfoConnect', getCatalogProductCover('store-infoconnect', 'Caméra IP 1080p'), 'physical', [
+      { name: 'Blanc · PoE Intérieur/Extérieur', color: 'Blanc' },
+    ]);
+    make('digimedia-store', 'Guide PDF Marketing', ebooks.id, 5000, 'DigiMedia', getCatalogProductCover('store-digimedia', 'Guide PDF Marketing'), 'digital', [
+      { name: 'Édition PDF Interactive', color: 'PDF' },
+    ]);
+    make('medialearn-digital', 'Formation vidéo complète', formations.id, 75000, 'MediaLearn', getCatalogProductCover('store-medialearn', 'Formation vidéo complète'), 'digital', [
+      { name: 'Accès Vidéo HD + Certificat', color: 'HD' },
+    ]);
     this.bumpVersion();
     this.save();
   }
@@ -935,32 +1478,80 @@ this.posSessions = loaded.posSessions;
       {
         id: 'usr-superadmin',
         name: 'Hery Rasolofo (Superadmin)',
-        email: 'superadmin@techboutique.mg',
+        email: (
+          process.env.SEED_SUPERADMIN_EMAIL?.trim() ||
+          process.env.BOOTSTRAP_SUPERADMIN_EMAIL?.trim() ||
+          'superadmin@techboutique.mg'
+        ).toLowerCase(),
         role: 'SUPERADMIN',
         storeIds: this.stores.map((s) => s.id),
         permissions: ROLE_PERMISSIONS.SUPERADMIN,
         active: true,
-        passwordHash: hashPassword(process.env.SEED_SUPERADMIN_PASSWORD ?? crypto.randomUUID() + crypto.randomUUID()),
+        passwordHash: hashPassword(
+          process.env.SEED_SUPERADMIN_PASSWORD ||
+          process.env.BOOTSTRAP_SUPERADMIN_PASSWORD ||
+          'SuperAdmin2026!',
+        ),
       },
       {
         id: 'usr-admin-technova',
         name: 'Miora Rakoto (Admin TechNova)',
         email: 'admin.technova@techboutique.mg',
         role: 'ADMIN',
-        storeIds: ['store-technova', 'store-infoconnect'],
+        storeIds: ['store-technova'],
         permissions: ROLE_PERMISSIONS.ADMIN,
         active: true,
         passwordHash: hashPassword('AdminNova2026!'),
+      },
+      {
+        id: 'usr-admin-infoconnect',
+        name: 'Admin InfoConnect Tana',
+        email: 'admin.infoconnect@techboutique.mg',
+        role: 'ADMIN',
+        storeIds: ['store-infoconnect'],
+        permissions: ROLE_PERMISSIONS.ADMIN,
+        active: true,
+        passwordHash: hashPassword('AdminInfo2026!'),
       },
       {
         id: 'usr-admin-modastyle',
         name: 'Fanja Randria (Admin ModaStyle)',
         email: 'admin.modastyle@techboutique.mg',
         role: 'ADMIN',
-        storeIds: ['store-modastyle', 'store-urbanshoes'],
+        storeIds: ['store-modastyle'],
         permissions: ROLE_PERMISSIONS.ADMIN,
         active: true,
         passwordHash: hashPassword('AdminModa2026!'),
+      },
+      {
+        id: 'usr-admin-urbanshoes',
+        name: 'Admin Urban Shoes Analakely',
+        email: 'admin.urbanshoes@techboutique.mg',
+        role: 'ADMIN',
+        storeIds: ['store-urbanshoes'],
+        permissions: ROLE_PERMISSIONS.ADMIN,
+        active: true,
+        passwordHash: hashPassword('AdminUrban2026!'),
+      },
+      {
+        id: 'usr-admin-digimedia',
+        name: 'Admin DigiMedia Store',
+        email: 'admin.digimedia@techboutique.mg',
+        role: 'ADMIN',
+        storeIds: ['store-digimedia'],
+        permissions: ROLE_PERMISSIONS.ADMIN,
+        active: true,
+        passwordHash: hashPassword('AdminDigi2026!'),
+      },
+      {
+        id: 'usr-admin-medialearn',
+        name: 'Admin MediaLearn Digital',
+        email: 'admin.medialearn@techboutique.mg',
+        role: 'ADMIN',
+        storeIds: ['store-medialearn'],
+        permissions: ROLE_PERMISSIONS.ADMIN,
+        active: true,
+        passwordHash: hashPassword('AdminMedia2026!'),
       },
       {
         id: 'usr-manager',
@@ -5514,7 +6105,7 @@ this.posSessions = loaded.posSessions;
       specialty: '',
       description: '',
       status: 'inactive',
-      image: '',
+      image: this.stores[0]?.image || STORE_IMAGES.technova,
       subscriptionPlan: 'essentiel',
       published: false,
       address: input.address ? String(input.address).slice(0, 240) : undefined,
@@ -5543,9 +6134,25 @@ this.posSessions = loaded.posSessions;
       createdAt: now,
       updatedAt: now,
     };
+    const planCatalog = getSubscriptionPlanCatalog(store.subscriptionPlan);
     this.stores.push(store);
     this.staffUsers.push(admin);
     this.memberships.push(membership);
+    this.subscriptions.push({
+      id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+      storeId: store.id,
+      storeName: store.name,
+      plan: store.subscriptionPlan,
+      monthlyFee: planCatalog?.monthlyFee ?? 0,
+      annualFee: planCatalog?.annualFee ?? 0,
+      status: 'active',
+      renewalDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      quotaUsers: planCatalog?.quotaUsers ?? 1,
+      quotaProducts: planCatalog?.quotaProducts ?? null,
+      quotaSales: planCatalog?.quotaSales ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
     this.addAudit({
       entityType: 'store',
       entityId: store.id,
@@ -5615,9 +6222,10 @@ this.posSessions = loaded.posSessions;
     action: 'activate' | 'suspend' | 'reactivate' | 'archive',
     motif: string,
   ): { ok: true; store: Store } | { ok: false; error: string } {
+    if (actor.role !== 'SUPERADMIN') return { ok: false, error: 'Réservé au superadmin.' };
     const store = this.stores.find((s) => s.id === id);
     if (!store) return { ok: false, error: 'Boutique introuvable.' };
-    const reason = String(motif ?? '').trim().slice(0, 400);
+    const reason = String(motif ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 400);
     if (!reason) return { ok: false, error: 'Motif requis.' };
     const current = store.lifecycle ?? (store.status === 'active' ? 'ACTIVE' : 'BROUILLON');
     let target: Store['lifecycle'];
@@ -5636,6 +6244,7 @@ this.posSessions = loaded.posSessions;
     }
     store.lifecycle = target;
     store.status = target === 'ACTIVE' ? 'active' : 'inactive';
+    store.published = target === 'ACTIVE';
     if (target === 'ARCHIVEE') store.archivedAt = new Date().toISOString();
     this.addAudit({
       entityType: 'store',
@@ -5646,6 +6255,7 @@ this.posSessions = loaded.posSessions;
       storeId: store.id,
       summary: `Boutique ${store.name} → ${target} — motif: ${reason}`,
     });
+    this.bumpVersion();
     this.save();
     return { ok: true, store: clone(store) };
   }
@@ -6191,39 +6801,109 @@ this.posSessions = loaded.posSessions;
   // =========================================================================
   // PAIEMENTS Mobile Money / Carte — validation caisse → admin → propriétaire
   // =========================================================================
+  listPublicPaymentDestinations(storeIds?: string[]): Array<Pick<PaymentDestination, 'id' | 'storeId' | 'method' | 'label' | 'accountIdentifier' | 'accountHolderName' | 'provider'>> {
+    const allowed = storeIds?.length ? new Set(storeIds.filter(Boolean)) : null;
+    return this.paymentDestinations
+      .filter((d) => d.active)
+      .filter((d) => !allowed || allowed.has(d.storeId))
+      .map((d) => ({
+        id: d.id,
+        storeId: d.storeId,
+        method: d.method,
+        label: d.label,
+        accountIdentifier: d.accountIdentifier,
+        accountHolderName: d.accountHolderName,
+        provider: d.provider,
+      }));
+  }
+
   createPaymentRequest(
-    input: { storeId: string; orderId?: string; customerId?: string; amount: number; currency?: string; method: PaymentRequest['method']; reference: string; smsProof?: string; payerPhone?: string; payerName?: string; submittedById?: string },
-  ): { ok: true; payment: PaymentRequest } | { ok: false; error: string } {
-    if (!input.reference?.trim()) return { ok: false, error: 'Référence de transfert requise.' };
+    input: {
+      storeId: string;
+      orderId?: string;
+      orderNumber?: string;
+      customerId?: string;
+      amount: number;
+      currency?: string;
+      method: PaymentRequest['method'];
+      reference: string;
+      smsProof?: string;
+      beneficiaryPhone?: string;
+      beneficiaryName?: string;
+      payerPhone?: string;
+      payerName?: string;
+      simRegisteredName?: string;
+      idempotencyKey?: string;
+      submittedById?: string;
+    },
+  ): { ok: true; payment: PaymentRequest; deduplicated?: boolean } | { ok: false; error: string } {
+    const cleanRef = String(input.reference ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+    if (!cleanRef) return { ok: false, error: 'Référence de transfert requise.' };
     if (!Number.isFinite(input.amount) || input.amount <= 0) return { ok: false, error: 'Montant invalide.' };
+    const cleanIdem = input.idempotencyKey?.trim().slice(0, 120);
+    if (cleanIdem) {
+      const existing = this.paymentRequests.find(
+        (p) => p.idempotencyKey === cleanIdem && p.storeId === input.storeId,
+      );
+      if (existing) {
+        return { ok: true, payment: clone(existing), deduplicated: true };
+      }
+    }
+    const cleanText = (val: string | undefined, max: number): string | undefined => {
+      if (!val) return undefined;
+      const s = String(val).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+      return s || undefined;
+    };
     const now = new Date().toISOString();
+    const actorName = cleanText(input.payerName, 120) ?? 'Client';
     const payment: PaymentRequest = {
       id: `payr-${crypto.randomUUID().slice(0, 8)}`,
       storeId: input.storeId,
       orderId: input.orderId,
+      orderNumber: cleanText(input.orderNumber, 60),
       customerId: input.customerId,
       amount: Math.round(input.amount),
       currency: input.currency ?? 'Ar',
       method: input.method,
-      reference: input.reference.trim().slice(0, 80),
-      smsProof: input.smsProof?.slice(0, 160),
-      payerPhone: input.payerPhone?.slice(0, 30),
-      payerName: input.payerName?.slice(0, 120),
+      reference: cleanRef.slice(0, 80),
+      smsProof: cleanText(input.smsProof, 500),
+      beneficiaryPhone: cleanText(input.beneficiaryPhone, 40),
+      beneficiaryName: cleanText(input.beneficiaryName, 120),
+      payerPhone: cleanText(input.payerPhone, 30),
+      payerName: cleanText(input.payerName, 120),
+      simRegisteredName: cleanText(input.simRegisteredName, 120),
+      idempotencyKey: cleanIdem,
       status: 'SUBMITTED',
       submittedById: input.submittedById,
-      history: [{ step: 'SUBMITTED', actorId: input.submittedById ?? '', actorName: 'Client', at: now }],
+      history: [{ step: 'SUBMITTED', actorId: input.submittedById ?? '', actorName, at: now }],
       createdAt: now,
       updatedAt: now,
     };
     this.paymentRequests.push(payment);
-    this.addAudit({ entityType: 'payment', entityId: payment.id, action: 'payment.submitted', actorId: input.submittedById ?? '', actorName: 'Client', storeId: input.storeId, summary: `Paiement ${payment.method} ${payment.amount} Ar réf ${payment.reference}` });
+    this.addAudit({
+      entityType: 'payment',
+      entityId: payment.id,
+      action: 'payment.submitted',
+      actorId: input.submittedById ?? '',
+      actorName,
+      storeId: input.storeId,
+      summary: `Déclaration ${payment.method} ${payment.amount} Ar réf ${payment.reference}${payment.simRegisteredName ? ` (puce: ${payment.simRegisteredName})` : ''}`,
+    });
     this.save();
-    return { ok: true, payment: clone(payment) };
+    return { ok: true, payment: clone(payment), deduplicated: false };
   }
 
-  listPaymentRequests(storeId?: string): PaymentRequest[] {
+  listPaymentRequests(storeIds?: string | string[]): PaymentRequest[] {
+    const allowed =
+      storeIds === undefined
+        ? null
+        : Array.isArray(storeIds)
+          ? new Set(storeIds.filter(Boolean))
+          : storeIds
+            ? new Set([storeIds])
+            : new Set<string>();
     return this.paymentRequests
-      .filter((p) => !storeId || p.storeId === storeId)
+      .filter((p) => !allowed || allowed.has(p.storeId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((p) => clone(p));
   }
@@ -6262,15 +6942,82 @@ this.posSessions = loaded.posSessions;
   approvePaymentByOwner(actor: PublicStaffUser, id: string) {
     return this.transitionPayment(actor, id, 'ADMIN_APPROVED', 'CONFIRMED', 'ownerApprovedById', 'payment.owner_approved');
   }
+
+  /**
+   * Direct confirmation of a manual Mobile Money proof by the store cashier or admin.
+   * Synchronizes the linked order payment status (paid / partial) when orderId is present.
+   */
+  confirmManualPaymentRequest(
+    actor: PublicStaffUser,
+    id: string,
+  ): { ok: true; payment: PaymentRequest; order?: Order } | { ok: false; error: string } {
+    const p = this.paymentRequests.find((x) => x.id === id);
+    if (!p) return { ok: false, error: 'Déclaration de paiement introuvable.' };
+    if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(p.storeId)) {
+      return { ok: false, error: 'Accès refusé pour cette boutique.' };
+    }
+    if (p.status === 'CONFIRMED') return { ok: false, error: 'Ce paiement est déjà confirmé.' };
+    if (p.status === 'REJECTED') return { ok: false, error: 'Impossible de confirmer un paiement déjà refusé.' };
+
+    const now = new Date().toISOString();
+    if (actor.role === 'CASHIER' && !p.cashierVerifiedById) {
+      p.cashierVerifiedById = actor.id;
+    } else if (actor.role === 'ADMIN' && !p.adminApprovedById) {
+      p.adminApprovedById = actor.id;
+    } else if (actor.role === 'SUPERADMIN' && !p.ownerApprovedById) {
+      p.ownerApprovedById = actor.id;
+    }
+    p.confirmedById = actor.id;
+    p.confirmedAt = now;
+    p.status = 'CONFIRMED';
+    p.updatedAt = now;
+    p.history = [...(p.history ?? []), { step: 'CONFIRMED', actorId: actor.id, actorName: actor.name, at: now }];
+
+    // Confirm all sibling declarations sharing the same orderId & idempotencyKey base
+    // only when explicitly confirmed per store; always record PaymentRecord safely for this store.
+    let updatedOrder: Order | undefined;
+    if (p.orderId) {
+      const order = this.orders.find((o) => o.id === p.orderId);
+      if (order && order.paymentStatus !== 'paid' && order.status !== 'cancelled' && order.status !== 'refunded') {
+        const payRes = this.confirmPayment({
+          orderId: order.id,
+          idempotencyKey: p.idempotencyKey ? `confirm-${p.idempotencyKey}-${p.storeId}` : `confirm-${p.id}`,
+          method: p.method === 'CARD' ? 'card' : 'mobile_money',
+          amount: p.amount,
+          reference: p.reference,
+        });
+        if (payRes.ok) {
+          updatedOrder = payRes.order;
+          this.grantDigitalEntitlements(order);
+        }
+      } else if (order) {
+        updatedOrder = clone(order);
+      }
+    }
+
+    this.addAudit({
+      entityType: 'payment',
+      entityId: p.id,
+      action: 'payment.confirmed',
+      actorId: actor.id,
+      actorName: actor.name,
+      storeId: p.storeId,
+      summary: `Confirmation manuelle ${p.method} ${p.amount} Ar réf ${p.reference}${p.orderNumber ? ` (${p.orderNumber})` : ''}`,
+    });
+    this.save();
+    return { ok: true, payment: clone(p), order: updatedOrder };
+  }
+
   rejectPayment(actor: PublicStaffUser, id: string, reason: string): { ok: true; payment: PaymentRequest } | { ok: false; error: string } {
     const p = this.paymentRequests.find((x) => x.id === id);
     if (!p) return { ok: false, error: 'Paiement introuvable.' };
     if (!actor.storeIds.includes(p.storeId) && actor.role !== 'SUPERADMIN') return { ok: false, error: 'Accès refusé.' };
     if (p.status === 'CONFIRMED' || p.status === 'REJECTED') return { ok: false, error: 'Paiement déjà finalisé.' };
-    if (!reason.trim()) return { ok: false, error: 'Motif requis.' };
+    const cleanReason = String(reason ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+    if (!cleanReason) return { ok: false, error: 'Motif requis.' };
     p.status = 'REJECTED';
     p.rejectedById = actor.id;
-    p.rejectReason = reason.trim().slice(0, 300);
+    p.rejectReason = cleanReason.slice(0, 300);
     p.updatedAt = new Date().toISOString();
     p.history = [...(p.history ?? []), { step: 'REJECTED', actorId: actor.id, actorName: actor.name, at: p.updatedAt }];
     this.addAudit({ entityType: 'payment', entityId: p.id, action: 'payment.rejected', actorId: actor.id, actorName: actor.name, storeId: p.storeId, summary: `Rejet paiement ${p.id}: ${p.rejectReason}` });

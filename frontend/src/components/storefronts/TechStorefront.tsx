@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -34,8 +34,14 @@ export const TechStorefront: React.FC<StorefrontProps> = ({
 }) => {
   const [selectedCatId, setSelectedCatId] = useState<string>('');
   const [promoOnly, setPromoOnly] = useState<boolean>(false);
+  const [imageError, setImageError] = useState<boolean>(false);
 
-  const isDigitalStore = storeProducts.every((p) => p.type !== 'physical');
+  useEffect(() => {
+    setImageError(false);
+  }, [store.image]);
+
+  const isDigitalStore =
+    storeProducts.length > 0 && storeProducts.every((p) => p.type !== 'physical');
   const isNetworkStore = store.id === 'store-infoconnect';
 
   const displayedProducts = useMemo(() => {
@@ -163,12 +169,21 @@ export const TechStorefront: React.FC<StorefrontProps> = ({
           </div>
 
           <div className="h-64 bg-[#0F172A] lg:col-span-5 lg:h-full lg:min-h-[340px]">
-            <img
-              src={store.image}
-              alt={store.name}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
+            {store.image && !imageError ? (
+              <img
+                src={store.image}
+                alt={store.name}
+                referrerPolicy="no-referrer"
+                onError={() => setImageError(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#0F172A] to-[#1E3A8A]/60 px-6 text-center text-slate-300">
+                <StoreIcon className="h-12 w-12 text-[#93C5FD]" />
+                <span className="font-display text-sm font-semibold text-white/90">{store.name}</span>
+                <span className="text-[11px] text-[#BFDBFE]">{store.specialty}</span>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -209,12 +224,18 @@ export const TechStorefront: React.FC<StorefrontProps> = ({
                   onClick={() => onOpenProduct(prod.id)}
                   className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-white"
                 >
-                  <img
-                    src={prod.images[0] || store.image}
-                    alt={prod.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  />
+                  {(prod.images[0] || store.image) ? (
+                    <img
+                      src={prod.images[0] || store.image}
+                      alt={prod.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-slate-300">
+                      <Cpu className="h-8 w-8" />
+                    </div>
+                  )}
                 </button>
                 <div className="mt-4 flex flex-1 flex-col">
                   <p className="text-[11px] font-medium text-slate-500">
@@ -367,12 +388,18 @@ export const TechStorefront: React.FC<StorefrontProps> = ({
                   onClick={() => onOpenProduct(prod.id)}
                   className="aspect-[4/3] w-full overflow-hidden bg-[#EEF2F7]"
                 >
-                  <img
-                    src={prod.images[0] || store.image}
-                    alt={prod.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
+                  {(prod.images[0] || store.image) ? (
+                    <img
+                      src={prod.images[0] || store.image}
+                      alt={prod.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-slate-300">
+                      <Cpu className="h-8 w-8" />
+                    </div>
+                  )}
                 </button>
                 <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-center justify-between text-[11px] text-slate-500">

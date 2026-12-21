@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ArrowRight, BookOpen, CheckCircle2, Clock, MapPin, ShieldCheck, Store as StoreIcon, Truck } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, Clock, MapPin, Package, ShieldCheck, Store as StoreIcon, Truck } from 'lucide-react';
 import { formatAriary, searchCatalog } from '../../../shared/rules.ts';
 import type { CatalogSnapshot } from '../../../shared/types.ts';
 import { buildSearchUrl } from '../lib/router.ts';
@@ -265,12 +265,18 @@ export const LocalSeoGuideView: React.FC<LocalSeoGuideViewProps> = ({
                 onClick={() => onNavigate(`/produit/${item.product.id}`)}
                 className="aspect-[4/3] w-full bg-[#F1F5F9]"
               >
-                <img
-                  src={item.product.images[0] || item.store.image}
-                  alt={item.product.name}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
+                {(item.product.images[0] || item.store.image) ? (
+                  <img
+                    src={item.product.images[0] || item.store.image}
+                    alt={item.product.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-slate-400">
+                    <Package className="h-7 w-7" />
+                  </div>
+                )}
               </button>
               <div className="flex flex-1 flex-col p-4">
                 <p className="text-[11px] font-semibold text-[#6D28D9]">{item.store.name}</p>

@@ -585,14 +585,16 @@ export function ProductWizard({ staffUser, stores, categories, onSave, onCancel 
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                   {imageUrls.map((url, i) => (
                     <div key={i} className="relative group">
-                      <img
-                        src={url}
-                        alt={`Image ${i + 1}`}
-                        className="h-16 w-full rounded-lg object-cover border border-[#E2E8F0]"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
+                      {url && (
+                        <img
+                          src={url}
+                          alt={`Image ${i + 1}`}
+                          className="h-16 w-full rounded-lg object-cover border border-[#E2E8F0]"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => setImageUrls((prev) => prev.filter((_, idx) => idx !== i))}

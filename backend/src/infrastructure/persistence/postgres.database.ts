@@ -52,7 +52,7 @@ export class PostgresDatabase {
   }
 
   private resolveSsl(connectionString?: string): false | { rejectUnauthorized: boolean } {
-    return resolvePostgresSsl(connectionString, process.env.PG_SSL);
+    return resolvePostgresSsl(connectionString, process.env.PG_SSL ?? process.env.PGSSLMODE);
   }
 
   async connect(): Promise<void> {

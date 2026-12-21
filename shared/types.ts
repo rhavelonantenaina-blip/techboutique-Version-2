@@ -1481,19 +1481,26 @@ export interface PaymentRequest {
   id: string;
   storeId: string;
   orderId?: string;
+  orderNumber?: string;
   customerId?: string;
   amount: number;
   currency: string;
   method: PayMethod;
   reference: string;
   smsProof?: string;
+  beneficiaryPhone?: string;
+  beneficiaryName?: string;
   payerPhone?: string;
   payerName?: string;
+  simRegisteredName?: string;
+  idempotencyKey?: string;
   status: PaymentRequestStatus;
   submittedById?: string;
   cashierVerifiedById?: string;
   adminApprovedById?: string;
   ownerApprovedById?: string;
+  confirmedById?: string;
+  confirmedAt?: string;
   rejectedById?: string;
   rejectReason?: string;
   history?: PaymentEvent[];
@@ -1587,6 +1594,7 @@ export interface AuditLog {
     | 'customer'
     | 'user'
     | 'store'
+    | 'subscription'
     | 'pos'
     | 'promotion'
     | 'exploitant';

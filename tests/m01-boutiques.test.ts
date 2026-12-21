@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import type { AddressInfo } from 'node:net';
-import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
+import { TechBoutiqueStore, dbStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
 import { createApiApp } from '../backend/src/legacy/api/legacy-api.router.ts';
+import { verifyPassword } from '../backend/src/legacy/security/security.ts';
 
 function superadmin(store: TechBoutiqueStore) {
   const u = store.staffUsers.find((s) => s.role === 'SUPERADMIN' && s.active)!;
@@ -241,4 +245,320 @@ test('ST-M01-023: admin invitation creates membership', () => {
   assert.ok(inv.invitationToken.length > 0);
   const mem = store.memberships.find((m) => m.userId === inv.userId);
   assert.equal(mem?.status, 'INVITED');
+});
+
+test('7eme boutique: POST /stores et PUT /stores/:id/publish persistent en base et apparaissent dans /public/snapshot', async () => {
+  const server = http.createServer(createApiApp());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+
+  let createdStoreId: string | null = null;
+  let createdSubId: string | null = null;
+  let platformBoutiqueId: string | null = null;
+  try {
+    const login = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'superadmin@techboutique.mg', password: 'SuperAdmin2026!' }),
+    });
+    assert.equal(login.status, 200);
+    const { token } = await login.json() as { token: string };
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+    const slug = `boutique-7-api-${Date.now()}`;
+    const createRes = await fetch(`${baseUrl}/stores`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        name: 'Boutique 7 Horizon',
+        slug,
+        city: 'Toamasina',
+        specialty: 'Domotique & Audio',
+        subscriptionPlan: 'professionnel',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const { store: created } = await createRes.json() as {
+      store: { id: string; slug: string; published: boolean; lifecycle: string; image: string; subscriptionPlan: string };
+    };
+    createdStoreId = created.id;
+    createdSubId = dbStore.subscriptions.find((s) => s.storeId === created.id)?.id ?? null;
+    assert.equal(created.slug, slug);
+    assert.equal(created.subscriptionPlan, 'professionnel');
+    assert.equal(created.published, false);
+    assert.equal(created.lifecycle, 'BROUILLON');
+    assert.ok(created.image.length > 0);
+
+    // Présente dans la liste admin (/stores) mais pas encore dans le snapshot public
+    const listRes = await fetch(`${baseUrl}/stores`, { headers: auth });
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json() as { stores: Array<{ id: string }> };
+    assert.ok(listBody.stores.some((s) => s.id === created.id));
+
+    const snapBeforeRes = await fetch(`${baseUrl}/public/snapshot`);
+    assert.equal(snapBeforeRes.status, 200);
+    const snapBefore = await snapBeforeRes.json() as { stores: Array<{ id: string }> };
+    assert.equal(snapBefore.stores.some((s) => s.id === created.id), false);
+
+    // Publication via PUT /stores/:id/publish → passe ACTIVE + visible dans /public/snapshot
+    const pubRes = await fetch(`${baseUrl}/stores/${created.id}/publish`, {
+      method: 'PUT',
+      headers: auth,
+    });
+    assert.equal(pubRes.status, 200);
+    const { store: published } = await pubRes.json() as {
+      store: { id: string; published: boolean; lifecycle: string; status: string };
+    };
+    assert.equal(published.published, true);
+    assert.equal(published.status, 'active');
+    assert.equal(published.lifecycle, 'ACTIVE');
+
+    const snapAfterRes = await fetch(`${baseUrl}/public/snapshot`);
+    assert.equal(snapAfterRes.status, 200);
+    const snapAfter = await snapAfterRes.json() as { stores: Array<{ id: string; slug: string }> };
+    assert.ok(snapAfter.stores.some((s) => s.id === created.id && s.slug === slug));
+
+    // Activation via /platform/boutiques + /transition → aussi visible dans /public/snapshot
+    const platformCreate = await fetch(`${baseUrl}/platform/boutiques`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        name: 'Boutique 7 Platform',
+        code: `BTQ7-${Date.now().toString().slice(-6)}`,
+        city: 'Mahajanga',
+        adminName: 'Admin 7',
+        adminEmail: `admin7-${Date.now()}@techboutique.mg`,
+        adminPassword: 'AdminSeven2026!',
+      }),
+    });
+    assert.equal(platformCreate.status, 201);
+    const { boutique: pb } = await platformCreate.json() as { boutique: { id: string } };
+    platformBoutiqueId = pb.id;
+    const actRes = await fetch(`${baseUrl}/platform/boutiques/${pb.id}/transition`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ action: 'activate', motif: 'Validation 7ème boutique' }),
+    });
+    assert.equal(actRes.status, 200);
+    const snapPlatformRes = await fetch(`${baseUrl}/public/snapshot`);
+    const snapPlatform = await snapPlatformRes.json() as { stores: Array<{ id: string }> };
+    assert.ok(snapPlatform.stores.some((s) => s.id === pb.id));
+  } finally {
+    const idsToClean = [createdStoreId, platformBoutiqueId].filter((x): x is string => Boolean(x));
+    if (idsToClean.length > 0) {
+      dbStore.stores = dbStore.stores.filter((s) => !idsToClean.includes(s.id));
+      dbStore.subscriptions = dbStore.subscriptions.filter((s) => !idsToClean.includes(s.storeId));
+      dbStore.staffUsers = dbStore.staffUsers.filter((u) => !u.storeIds.some((sid) => idsToClean.includes(sid)));
+      dbStore.memberships = dbStore.memberships.filter((m) => !m.boutiqueId || !idsToClean.includes(m.boutiqueId));
+    }
+    if (createdSubId) {
+      dbStore.subscriptions = dbStore.subscriptions.filter((s) => s.id !== createdSubId);
+    }
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
+});
+
+test('securite routes boutiques: superadmin strict, assainissement des entrees/URLs et validation stricte des plans', async () => {
+  const server = http.createServer(createApiApp());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+  let createdStoreId: string | null = null;
+  let createdSubId: string | null = null;
+
+  try {
+    const saLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'superadmin@techboutique.mg', password: 'SuperAdmin2026!' }),
+    });
+    assert.equal(saLogin.status, 200);
+    const { token: saToken } = await saLogin.json() as { token: string };
+    const saAuth = { Authorization: `Bearer ${saToken}`, 'Content-Type': 'application/json' };
+
+    const adminLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin.technova@techboutique.mg', password: 'AdminNova2026!' }),
+    });
+    assert.equal(adminLogin.status, 200);
+    const { token: adminToken } = await adminLogin.json() as { token: string };
+    const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    const existingStoreId = dbStore.stores[0]!.id;
+
+    // 1. Admin boutique refusé sur toutes les routes superadmin de gestion des boutiques
+    assert.equal((await fetch(`${baseUrl}/stores`, { headers: adminAuth })).status, 403);
+    assert.equal(
+      (await fetch(`${baseUrl}/stores`, { method: 'POST', headers: adminAuth, body: JSON.stringify({ name: 'Non autorisée' }) })).status,
+      403,
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/stores/${existingStoreId}`, { method: 'PUT', headers: adminAuth, body: JSON.stringify({ verified: true }) })).status,
+      403,
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/stores/${existingStoreId}/publish`, { method: 'PUT', headers: adminAuth })).status,
+      403,
+    );
+    assert.equal((await fetch(`${baseUrl}/platform/boutiques`, { headers: adminAuth })).status, 403);
+    assert.equal(
+      (await fetch(`${baseUrl}/platform/boutiques/${existingStoreId}/transition`, {
+        method: 'POST',
+        headers: adminAuth,
+        body: JSON.stringify({ action: 'suspend', motif: 'Tentative non autorisée' }),
+      })).status,
+      403,
+    );
+
+    // 2. Plan d'abonnement invalide rejeté strictement (400) avant toute écriture
+    const badPlanCreate = await fetch(`${baseUrl}/stores`, {
+      method: 'POST',
+      headers: saAuth,
+      body: JSON.stringify({ name: 'Boutique Plan Invalide', subscriptionPlan: 'pro' }),
+    });
+    assert.equal(badPlanCreate.status, 400);
+
+    const badPlanUpdate = await fetch(`${baseUrl}/stores/${existingStoreId}`, {
+      method: 'PUT',
+      headers: saAuth,
+      body: JSON.stringify({ subscriptionPlan: 'gratuit-illimite' }),
+    });
+    assert.equal(badPlanUpdate.status, 400);
+
+    // 3. URLs d'image dangereuses rejetées (400)
+    for (const unsafeUrl of ['javascript:alert(1)', 'data:image/svg+xml,<svg/>', '//evil.example/a.png']) {
+      const res = await fetch(`${baseUrl}/stores`, {
+        method: 'POST',
+        headers: saAuth,
+        body: JSON.stringify({ name: 'Boutique Image Unsafe', image: unsafeUrl }),
+      });
+      assert.equal(res.status, 400, `URL interdite non bloquée : ${unsafeUrl}`);
+    }
+
+    // 4. Assainissement des caractères de contrôle et refus de publication d'une boutique suspendue
+    const cleanCreate = await fetch(`${baseUrl}/stores`, {
+      method: 'POST',
+      headers: saAuth,
+      body: JSON.stringify({
+        name: '  Boutique\u0000\u0007 Propre  ',
+        slug: `boutique-sec-${Date.now()}`,
+        city: 'Mahajanga\u0000',
+        specialty: 'Audio\u001F Pro',
+        subscriptionPlan: 'essentiel',
+      }),
+    });
+    assert.equal(cleanCreate.status, 201);
+    const { store: cleaned } = await cleanCreate.json() as {
+      store: { id: string; name: string; city: string; specialty: string };
+    };
+    createdStoreId = cleaned.id;
+    createdSubId = dbStore.subscriptions.find((s) => s.storeId === cleaned.id)?.id ?? null;
+    assert.equal(cleaned.name, 'Boutique Propre');
+    assert.equal(cleaned.city, 'Mahajanga');
+    assert.equal(cleaned.specialty, 'Audio Pro');
+
+    const badStatus = await fetch(`${baseUrl}/stores/${cleaned.id}`, {
+      method: 'PUT',
+      headers: saAuth,
+      body: JSON.stringify({ status: 'hacked' }),
+    });
+    assert.equal(badStatus.status, 400);
+
+    const suspendRes = await fetch(`${baseUrl}/stores/${cleaned.id}`, {
+      method: 'PUT',
+      headers: saAuth,
+      body: JSON.stringify({ status: 'suspended' }),
+    });
+    assert.equal(suspendRes.status, 200);
+
+    const publishSuspended = await fetch(`${baseUrl}/stores/${cleaned.id}/publish`, {
+      method: 'PUT',
+      headers: saAuth,
+    });
+    assert.equal(publishSuspended.status, 400);
+  } finally {
+    if (createdStoreId) {
+      dbStore.stores = dbStore.stores.filter((s) => s.id !== createdStoreId);
+      dbStore.subscriptions = dbStore.subscriptions.filter((s) => s.storeId !== createdStoreId);
+    }
+    if (createdSubId) {
+      dbStore.subscriptions = dbStore.subscriptions.filter((s) => s.id !== createdSubId);
+    }
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
+});
+
+test('transitionBoutique refuse les roles non superadmin', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const sa = superadmin(store);
+  const b = createBoutique(store, sa, { name: 'Protected Transition', code: 'PROT-TR-1' });
+  assert.equal(b.ok, true);
+  if (!b.ok) return;
+  const adminUser = store.staffUsers.find((user) => user.role === 'ADMIN' && user.active)!;
+  const { passwordHash: _omit, ...admin } = adminUser;
+  const denied = store.transitionBoutique(admin, b.store.id, 'activate', 'Tentative admin');
+  assert.equal(denied.ok, false);
+});
+
+test('7eme boutique: persistance SQLite reelle (Techzone IT Solution initiale puis ajout 8eme boutique) et presence dans getPublicSnapshot apres redemarrage', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-7th-store-'));
+  const dbPath = path.join(tmpDir, 'test.sqlite');
+  const prevSeedMode = process.env.SEED_MODE;
+  process.env.SEED_MODE = 'real';
+  try {
+    const store1 = new TechBoutiqueStore(dbPath);
+    assert.equal(store1.stores.length, 7);
+    assert.equal(store1.getPublicSnapshot().stores.length, 7);
+    const seventh = store1.stores.find((s) => s.slug === 'techzone-it-solution');
+    assert.ok(seventh, 'Techzone IT Solution doit être initialisée en SEED_MODE=real');
+    assert.equal(seventh?.name, 'Techzone IT Solution');
+    assert.equal(seventh?.city, 'Fianarantsoa');
+    assert.equal(seventh?.address, 'Anjoma Center, Fianarantsoa');
+    assert.equal(seventh?.phone, '+261 34 00 000 00');
+    assert.equal(seventh?.specialty, 'IT');
+    assert.ok(seventh?.image.length > 0);
+    const seventhAdmin = store1.staffUsers.find(
+      (u) => u.email.toLowerCase() === 'admin.techzone-it-solution@techboutique.mg',
+    );
+    assert.ok(seventhAdmin, 'Admin Techzone IT Solution doit être créé en SEED_MODE=real');
+    assert.equal(seventhAdmin?.role, 'ADMIN');
+    assert.equal(seventhAdmin?.active, true);
+    assert.deepEqual(seventhAdmin?.storeIds, [seventh!.id]);
+    assert.equal(verifyPassword('Admin2026!', seventhAdmin!.passwordHash), true);
+
+    const sa = superadmin(store1);
+    const created = store1.createBoutique(sa, {
+      name: 'ElectroSud Tuléar',
+      code: 'ELECTRO-TUL-8',
+      city: 'Toliara',
+      adminName: 'Admin ElectroSud',
+      adminEmail: 'admin.electrosud@techboutique.mg',
+      adminPassword: 'AdminElectro2026!',
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    assert.equal(store1.stores.length, 8);
+    assert.equal(store1.getPublicSnapshot().stores.length, 7);
+    assert.ok(created.store.image.length > 0);
+
+    const activated = store1.transitionBoutique(sa, created.store.id, 'activate', 'Ouverture officielle');
+    assert.equal(activated.ok, true);
+    assert.equal(store1.getPublicSnapshot().stores.length, 8);
+
+    // Recharge depuis le fichier SQLite (simulation redémarrage serveur en SEED_MODE=real)
+    const store2 = new TechBoutiqueStore(dbPath);
+    assert.equal(store2.stores.length, 8);
+    const snap2 = store2.getPublicSnapshot();
+    assert.equal(snap2.stores.length, 8);
+    assert.ok(snap2.stores.some((s) => s.id === created.store.id && s.name === 'ElectroSud Tuléar'));
+    assert.ok(snap2.stores.some((s) => s.slug === 'techzone-it-solution' && s.name === 'Techzone IT Solution'));
+  } finally {
+    if (prevSeedMode === undefined) {
+      delete process.env.SEED_MODE;
+    } else {
+      process.env.SEED_MODE = prevSeedMode;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

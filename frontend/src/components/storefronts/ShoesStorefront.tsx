@@ -128,14 +128,16 @@ export const ShoesStorefront: React.FC<StorefrontProps> = ({
           {/* Pitch Black Brand Banner */}
           <div className="flex flex-col justify-between gap-6 bg-[#0F172A] px-6 py-6 text-white lg:flex-row lg:items-center">
             <div className="flex items-center gap-5">
-              <div className="hidden h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-white/15 sm:block">
-                <img
-                  src={store.image}
-                  alt={store.name}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-              </div>
+              {store.image && (
+                <div className="hidden h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-white/15 sm:block">
+                  <img
+                    src={store.image}
+                    alt={store.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              )}
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FB923C]">
                   Chaussures, Sneakers &amp; Ville · ★ {(store.rating ?? 4.7).toFixed(1)} · Rép.{' '}
@@ -450,12 +452,14 @@ export const ShoesStorefront: React.FC<StorefrontProps> = ({
                         onClick={() => onOpenProduct(prod.id)}
                         className="relative aspect-[4/3] w-full overflow-hidden bg-[#F4F4F5]"
                       >
-                        <img
-                          src={prod.images[0] || store.image}
-                          alt={prod.name}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
+                        {(prod.images[0] || store.image) && (
+                          <img
+                            src={prod.images[0] || store.image}
+                            alt={prod.name}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        )}
                         {hasPromo ? (
                           <span className="absolute top-2.5 right-2.5 bg-[#EA580C] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
                             PROMO

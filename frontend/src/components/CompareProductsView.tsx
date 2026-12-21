@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   Columns2,
+  Package,
   Plus,
   ShoppingBag,
   Sparkles,
@@ -450,12 +451,18 @@ export const CompareProductsView: React.FC<CompareProductsViewProps> = ({
                             onClick={() => onOpenProduct(item.product.id)}
                             className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F1F5F9] dark:bg-slate-800"
                           >
-                            <img
-                              src={item.product.images[0] || item.store.image}
-                              alt={item.product.name}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
-                            />
+                            {(item.product.images[0] || item.store.image) ? (
+                              <img
+                                src={item.product.images[0] || item.store.image}
+                                alt={item.product.name}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-slate-400">
+                                <Package className="h-8 w-8" />
+                              </div>
+                            )}
                           </button>
 
                           <div className="mt-3 flex flex-wrap gap-1.5">

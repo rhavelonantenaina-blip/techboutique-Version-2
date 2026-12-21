@@ -13,8 +13,10 @@ import {
   Minus,
   Plus,
   Printer,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Store as StoreIcon,
   Tag,
   Trash2,
@@ -24,9 +26,11 @@ import {
 import {
   calculateCheckoutTotals,
   calculateLoyaltyPointsForAmount,
+  canPrintOrderInvoice,
   formatAriary,
   getDeliveryVehicleShippingFee,
   getEffectiveVariantPrice,
+  getInvoicePrintEligibility,
   getVariantAvailableStock,
 } from '../../../shared/rules.ts';
 import type {
@@ -35,8 +39,11 @@ import type {
   DeliveryMethod,
   DeliveryVehicle,
   Order,
+  PaymentDestination,
   PaymentMethod,
   PaymentRecord,
+  PaymentRequest,
+  PayMethod,
   Product,
   ProductVariant,
   PublicClientAccount,
@@ -44,6 +51,7 @@ import type {
 } from '../../../shared/types.ts';
 import { useOnlineStatus } from '../hooks/useOnlineStatus.ts';
 import { apiRequest } from '../lib/api.ts';
+import { PrintableInvoiceModal } from './PrintableInvoiceModal.tsx';
 
 export interface CartItem {
   variant: ProductVariant;
@@ -119,9 +127,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
   const [confirmedPayment, setConfirmedPayment] = useState<PaymentRecord | null>(null);
+  const [submittedProof, setSubmittedProof] = useState<PaymentRequest | null>(null);
   const [paidOrder, setPaidOrder] = useState<Order | null>(null);
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [refreshingOrder, setRefreshingOrder] = useState(false);
+  const [refreshStatusMsg, setRefreshStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Manual Mobile Money verification state
+  const [mmOperator, setMmOperator] = useState<Exclude<PayMethod, 'CARD'>>('MVOLA');
+  const [mmBeneficiaryPhone, setMmBeneficiaryPhone] = useState('');
+  const [mmBeneficiaryName, setMmBeneficiaryName] = useState('');
+  const [mmPayerName, setMmPayerName] = useState('');
+  const [mmSimSameAsSender, setMmSimSameAsSender] = useState(true);
+  const [mmSimRegisteredName, setMmSimRegisteredName] = useState('');
+  const [mmPayerPhone, setMmPayerPhone] = useState('');
+  const [mmReference, setMmReference] = useState('');
+  const [mmSmsProof, setMmSmsProof] = useState('');
+  const [storeDestinations, setStoreDestinations] = useState<
+    Array<Pick<PaymentDestination, 'id' | 'storeId' | 'method' | 'label' | 'accountIdentifier' | 'accountHolderName' | 'provider'>>
+  >([]);
 
   useEffect(() => {
     if (clientAccount) {
@@ -134,6 +160,34 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       if (def) setDeliveryAddress(`${def.street}, ${def.city} ${def.postalCode}`);
     }
   }, [clientAccount, clientCustomer, customerName, customerPhone, customerEmail, deliveryAddress]);
+
+  // Pre-fill Mobile Money sender & beneficiary info when an order is ready for payment
+  useEffect(() => {
+    if (!createdOrder) return;
+    if (!mmPayerName && createdOrder.customerName) setMmPayerName(createdOrder.customerName);
+    if (!mmPayerPhone && createdOrder.customerPhone) setMmPayerPhone(createdOrder.customerPhone);
+    const storeIds = createdOrder.storeAllocations.map((a) => a.storeId).filter(Boolean);
+    if (storeIds.length === 0 || !isOnline) return;
+    let cancelled = false;
+    void apiRequest<{
+      destinations: Array<
+        Pick<PaymentDestination, 'id' | 'storeId' | 'method' | 'label' | 'accountIdentifier' | 'accountHolderName' | 'provider'>
+      >;
+    }>(`/public/payment-destinations?storeIds=${encodeURIComponent(storeIds.join(','))}`)
+      .then((res) => {
+        if (cancelled) return;
+        const mmDests = (res.destinations ?? []).filter((d) => d.method === 'mobile_money');
+        setStoreDestinations(mmDests);
+        if (mmDests.length > 0 && !mmBeneficiaryPhone) {
+          setMmBeneficiaryPhone(mmDests[0].accountIdentifier);
+          if (mmDests[0].accountHolderName) setMmBeneficiaryName(mmDests[0].accountHolderName);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [createdOrder?.id, isOnline]);
 
   const stockMap = useMemo(() => new Map(snapshot.stock.map((s) => [s.variantId, s])), [snapshot.stock]);
 
@@ -361,6 +415,57 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       const payAmount =
         paymentMode === 'partial' ? Math.round(createdOrder.totalAmount * 0.5) : createdOrder.totalAmount;
 
+      if (paymentMethod === 'mobile_money') {
+        const effectiveSimName = mmSimSameAsSender ? mmPayerName.trim() : mmSimRegisteredName.trim();
+        if (!mmBeneficiaryPhone.trim()) {
+          setError('Veuillez saisir le numéro Mobile Money du bénéficiaire.');
+          setSubmitting(false);
+          return;
+        }
+        if (!mmPayerName.trim()) {
+          setError('Veuillez saisir le nom de l’envoyeur.');
+          setSubmitting(false);
+          return;
+        }
+        if (!effectiveSimName) {
+          setError('Veuillez saisir le nom inscrit sur la puce Mobile Money.');
+          setSubmitting(false);
+          return;
+        }
+        if (!mmReference.trim()) {
+          setError('Veuillez saisir la référence d’envoi reçue par SMS de l’opérateur.');
+          setSubmitting(false);
+          return;
+        }
+
+        const res = await apiRequest<{
+          ok: true;
+          pendingVerification: true;
+          order: Order;
+          paymentRequest: PaymentRequest;
+        }>('/public/payments/mobile-money', {
+          method: 'POST',
+          body: JSON.stringify({
+            orderId: createdOrder.id,
+            idempotencyKey: `mm-${createdOrder.id}-${paymentMode}-${mmReference.trim()}`,
+            operator: mmOperator,
+            paymentMode,
+            beneficiaryPhone: mmBeneficiaryPhone.trim(),
+            beneficiaryName: mmBeneficiaryName.trim() || undefined,
+            payerName: mmPayerName.trim(),
+            simRegisteredName: effectiveSimName,
+            payerPhone: mmPayerPhone.trim() || undefined,
+            reference: mmReference.trim(),
+            smsProof: mmSmsProof.trim() || undefined,
+          }),
+        });
+        setSubmittedProof(res.paymentRequest);
+        setPaidOrder(res.order);
+        onOrderCompleted(res.order);
+        onClearCart();
+        return;
+      }
+
       const res = await apiRequest<{ order: Order; payment: PaymentRecord }>('/public/payments', {
         method: 'POST',
         body: JSON.stringify({
@@ -382,10 +487,50 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   }
 
+  async function handleRefreshOrderStatus() {
+    if (!paidOrder || !isOnline) return;
+    setRefreshingOrder(true);
+    setRefreshStatusMsg(null);
+    try {
+      const res = await apiRequest<{ order: Order; payments?: PaymentRecord[] }>(
+        `/public/orders/lookup/${encodeURIComponent(paidOrder.orderNumber)}`,
+      );
+      const updatedOrder: Order = {
+        ...paidOrder,
+        status: res.order.status,
+        paymentStatus: res.order.paymentStatus,
+        storeAllocations: res.order.storeAllocations ?? paidOrder.storeAllocations,
+      };
+      setPaidOrder(updatedOrder);
+      if (res.payments?.length && !confirmedPayment) {
+        setConfirmedPayment(res.payments[0]);
+      }
+      if (canPrintOrderInvoice(updatedOrder)) {
+        setSubmittedProof(null);
+        setRefreshStatusMsg('Commande et paiement acceptés ! Vous pouvez maintenant imprimer votre facture.');
+      } else {
+        setRefreshStatusMsg(
+          getInvoicePrintEligibility(updatedOrder).reason || 'En attente de validation par la boutique.',
+        );
+      }
+    } catch {
+      setRefreshStatusMsg(
+        'Vérification automatique indisponible. Connectez-vous à votre espace client pour suivre la validation.',
+      );
+    } finally {
+      setRefreshingOrder(false);
+    }
+  }
+
   function resetDrawer() {
     setCreatedOrder(null);
     setConfirmedPayment(null);
+    setSubmittedProof(null);
     setPaidOrder(null);
+    setInvoiceModalOpen(false);
+    setRefreshStatusMsg(null);
+    setMmReference('');
+    setMmSmsProof('');
     setError(null);
     onClose();
   }
@@ -432,22 +577,70 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {paidOrder ? (
             <div className="space-y-5">
-              <div className="rounded-[16px] border border-[#22C55E]/40 bg-emerald-50 p-5">
+              <div
+                className={`rounded-[16px] border p-5 ${
+                  submittedProof
+                    ? 'border-amber-300 bg-amber-50'
+                    : 'border-[#22C55E]/40 bg-emerald-50'
+                }`}
+              >
                 <div className="flex items-start gap-3">
-                  <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-[#16A34A]" />
+                  {submittedProof ? (
+                    <Clock className="mt-0.5 h-6 w-6 shrink-0 text-amber-600" />
+                  ) : (
+                    <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-[#16A34A]" />
+                  )}
                   <div>
                     <h3 className="font-bold text-[#0A2540]">
                       Commande {paidOrder.orderNumber}{' '}
-                      {paidOrder.paymentStatus === 'paid'
-                        ? 'confirmée et payée'
-                        : paidOrder.paymentStatus === 'partial'
-                          ? 'confirmée (acompte 50% payé)'
-                          : 'enregistrée (paiement à la livraison)'}
+                      {submittedProof
+                        ? 'en attente de confirmation Mobile Money'
+                        : paidOrder.paymentStatus === 'paid'
+                          ? 'confirmée et payée'
+                          : paidOrder.paymentStatus === 'partial'
+                            ? 'confirmée (acompte 50% payé)'
+                            : 'enregistrée (paiement à la livraison)'}
                     </h3>
-                    <p className="mt-1 text-sm font-medium text-[#16A34A]">
+                    <p
+                      className={`mt-1 text-sm font-medium ${
+                        submittedProof ? 'text-amber-800' : 'text-[#16A34A]'
+                      }`}
+                    >
                       Total commande :{' '}
                       <span className="font-bold tabular-nums">{formatAriary(paidOrder.totalAmount)}</span>
                     </p>
+                    {submittedProof && (
+                      <div className="mt-2.5 space-y-1 rounded-xl border border-amber-200 bg-white/80 p-3 text-xs text-[#0A2540]">
+                        <p>
+                          Opérateur :{' '}
+                          <strong>
+                            {submittedProof.method === 'MVOLA'
+                              ? 'MVola'
+                              : submittedProof.method === 'ORANGE_MONEY'
+                                ? 'Orange Money'
+                                : 'Airtel Money'}
+                          </strong>{' '}
+                          · Montant déclaré :{' '}
+                          <strong className="tabular-nums">{formatAriary(submittedProof.amount)}</strong>
+                        </p>
+                        <p>
+                          Bénéficiaire : <span className="font-mono font-semibold">{submittedProof.beneficiaryPhone}</span>
+                          {submittedProof.beneficiaryName ? ` (${submittedProof.beneficiaryName})` : ''}
+                        </p>
+                        <p>
+                          Envoyeur : <strong>{submittedProof.payerName}</strong> · Puce SIM :{' '}
+                          <strong>{submittedProof.simRegisteredName}</strong>
+                        </p>
+                        <p>
+                          Référence SMS :{' '}
+                          <span className="font-mono font-bold text-[#2563EB]">{submittedProof.reference}</span>
+                        </p>
+                        <p className="pt-1 text-[11px] text-amber-800">
+                          Le caissier ou l’administrateur de la boutique va vérifier le SMS opérateur et confirmer
+                          votre règlement.
+                        </p>
+                      </div>
+                    )}
                     {confirmedPayment && (
                       <p className="mt-0.5 font-mono text-xs text-slate-600">
                         Réf. transaction : {confirmedPayment.reference} ({formatAriary(confirmedPayment.amount)})
@@ -467,20 +660,51 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
 
               <div className="tb-card p-4 space-y-2 text-xs">
-                <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-2">
                   <span className="flex items-center gap-1.5 font-bold text-[#0A2540]">
                     <FileText className="h-4 w-4 text-[#2563EB]" />
                     Facture client · {paidOrder.orderNumber}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline"
-                  >
-                    <Printer className="h-3.5 w-3.5" />
-                    Imprimer
-                  </button>
+                  {canPrintOrderInvoice(paidOrder) ? (
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Imprimer la facture
+                    </button>
+                  ) : (
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                      Impression verrouillée
+                    </span>
+                  )}
                 </div>
+                {!canPrintOrderInvoice(paidOrder) && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 space-y-2">
+                    <p>{getInvoicePrintEligibility(paidOrder).reason}</p>
+                    <button
+                      type="button"
+                      disabled={refreshingOrder || !isOnline}
+                      onClick={() => void handleRefreshOrderStatus()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${refreshingOrder ? 'animate-spin' : ''}`} />
+                      {refreshingOrder ? 'Vérification...' : 'Vérifier la validation'}
+                    </button>
+                  </div>
+                )}
+                {refreshStatusMsg && (
+                  <p
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
+                      canPrintOrderInvoice(paidOrder)
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {refreshStatusMsg}
+                  </p>
+                )}
                 <p className="text-slate-600 dark:text-slate-300">
                   Client : <strong className="text-[#0A2540] dark:text-white">{paidOrder.customerName}</strong> ({paidOrder.customerPhone})
                 </p>
@@ -609,6 +833,160 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               )}
 
+              {paymentMode !== 'cod' && paymentMethod === 'mobile_money' && (
+                <div className="space-y-3 rounded-[16px] border border-[#BFDBFE] bg-[#F8FAFC] p-4 text-xs dark:border-slate-700 dark:bg-slate-800/60">
+                  <div className="flex items-start gap-2">
+                    <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
+                    <div>
+                      <p className="font-bold text-[#0A2540] dark:text-slate-100">
+                        Vérification Mobile Money (confirmation caisse / admin)
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                        Effectuez votre transfert puis renseignez les informations du message de confirmation de
+                        l’opérateur.
+                      </p>
+                    </div>
+                  </div>
+
+                  {storeDestinations.length > 0 && (
+                    <div className="rounded-xl border border-[#DBEAFE] bg-white p-2.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+                      <p className="font-semibold text-[#0A2540] dark:text-slate-100">
+                        Numéro(s) bénéficiaire(s) configuré(s) :
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {storeDestinations.map((dest) => (
+                          <button
+                            key={dest.id}
+                            type="button"
+                            onClick={() => {
+                              setMmBeneficiaryPhone(dest.accountIdentifier);
+                              setMmBeneficiaryName(dest.accountHolderName ?? '');
+                            }}
+                            className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 font-mono text-[10px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                          >
+                            {dest.label} : {dest.accountIdentifier}
+                            {dest.accountHolderName ? ` (${dest.accountHolderName})` : ''}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([
+                      { id: 'MVOLA', label: 'MVola' },
+                      { id: 'ORANGE_MONEY', label: 'Orange Money' },
+                      { id: 'AIRTEL_MONEY', label: 'Airtel Money' },
+                    ] as const).map((op) => (
+                      <button
+                        key={op.id}
+                        type="button"
+                        onClick={() => setMmOperator(op.id)}
+                        className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition-colors ${
+                          mmOperator === op.id
+                            ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        {op.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#0A2540] dark:text-slate-200">
+                        Numéro du bénéficiaire *
+                      </label>
+                      <input
+                        type="tel"
+                        value={mmBeneficiaryPhone}
+                        onChange={(e) => setMmBeneficiaryPhone(e.target.value)}
+                        placeholder="ex : 034 XX XXX XX"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#0A2540] dark:text-slate-200">
+                        Numéro de l’envoyeur
+                      </label>
+                      <input
+                        type="tel"
+                        value={mmPayerPhone}
+                        onChange={(e) => setMmPayerPhone(e.target.value)}
+                        placeholder="ex : 034 12 345 67"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#0A2540] dark:text-slate-200">
+                      Nom de l’envoyeur *
+                    </label>
+                    <input
+                      type="text"
+                      value={mmPayerName}
+                      onChange={(e) => setMmPayerName(e.target.value)}
+                      placeholder="Nom complet de la personne qui a envoyé"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={mmSimSameAsSender}
+                        onChange={(e) => setMmSimSameAsSender(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      Nom inscrit sur la puce Mobile Money identique au nom de l’envoyeur
+                    </label>
+                    {!mmSimSameAsSender && (
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#0A2540] dark:text-slate-200">
+                          Nom inscrit sur la puce Mobile Money *
+                        </label>
+                        <input
+                          type="text"
+                          value={mmSimRegisteredName}
+                          onChange={(e) => setMmSimRegisteredName(e.target.value)}
+                          placeholder="Titulaire officiel de la puce SIM"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#0A2540] dark:text-slate-200">
+                      Référence d’envoi (ID transaction / SMS opérateur) *
+                    </label>
+                    <input
+                      type="text"
+                      value={mmReference}
+                      onChange={(e) => setMmReference(e.target.value)}
+                      placeholder="ex : 123456789 / MV-2026-..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#0A2540] dark:text-slate-200">
+                      Preuve du message SMS opérateur (optionnel)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={mmSmsProof}
+                      onChange={(e) => setMmSmsProof(e.target.value)}
+                      placeholder="Collez le SMS de confirmation MVola, Orange Money ou Airtel Money..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={submitting || !isOnline}
@@ -618,12 +996,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {!isOnline
                   ? 'Paiement impossible (hors-ligne)'
                   : submitting
-                    ? 'Confirmation en cours...'
+                    ? 'Envoi en cours...'
                     : paymentMode === 'cod'
                       ? 'Valider en paiement à la livraison'
-                      : paymentMode === 'partial'
-                        ? `Régler l'acompte (${formatAriary(Math.round(createdOrder.totalAmount * 0.5))})`
-                        : `Confirmer le paiement (${formatAriary(createdOrder.totalAmount)})`}
+                      : paymentMethod === 'mobile_money'
+                        ? `Soumettre la preuve Mobile Money (${formatAriary(
+                            paymentMode === 'partial'
+                              ? Math.round(createdOrder.totalAmount * 0.5)
+                              : createdOrder.totalAmount,
+                          )})`
+                        : paymentMode === 'partial'
+                          ? `Régler l'acompte (${formatAriary(Math.round(createdOrder.totalAmount * 0.5))})`
+                          : `Confirmer le paiement (${formatAriary(createdOrder.totalAmount)})`}
               </button>
             </div>
           ) : items.length === 0 ? (
@@ -1060,6 +1444,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           )}
         </div>
       </div>
+
+      {invoiceModalOpen && paidOrder && (
+        <PrintableInvoiceModal
+          order={paidOrder}
+          payment={confirmedPayment}
+          paymentLabel={
+            submittedProof
+              ? submittedProof.method
+              : confirmedPayment?.method
+          }
+          onClose={() => setInvoiceModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -162,12 +162,14 @@ export const FashionStorefront: React.FC<StorefrontProps> = ({
             </div>
 
             <div className="h-72 bg-[#2E1065] lg:col-span-6 lg:h-[380px]">
-              <img
-                src={store.image}
-                alt={store.name}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
+              {store.image && (
+                <img
+                  src={store.image}
+                  alt={store.name}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              )}
             </div>
           </div>
         </section>
@@ -232,12 +234,14 @@ export const FashionStorefront: React.FC<StorefrontProps> = ({
                     onClick={() => onOpenProduct(prod.id)}
                     className="store-themed-soft relative aspect-square w-full overflow-hidden rounded-xl border"
                   >
-                    <img
-                      src={prod.images[0] || store.image}
-                      alt={prod.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+                    {(prod.images[0] || store.image) && (
+                      <img
+                        src={prod.images[0] || store.image}
+                        alt={prod.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    )}
                     {hasPromo && prod.discountPercent && (
                       <span className="store-themed-bar absolute top-3 left-3 px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase text-white">
                         -{prod.discountPercent}%

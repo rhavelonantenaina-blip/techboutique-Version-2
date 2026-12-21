@@ -1,4 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AdvancedMarker,
+  APIProvider,
+  InfoWindow,
+  Map as GoogleMap,
+  useAdvancedMarkerRef,
+  useMap,
+  useMapsLibrary,
+} from '@vis.gl/react-google-maps';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -12,6 +21,15 @@ import {
   Store as StoreIcon,
 } from 'lucide-react';
 import type { CatalogSnapshot, Store } from '../../../shared/types.ts';
+import {
+  GOOGLE_MAPS_API_KEY,
+  GOOGLE_MAPS_ATTRIBUTION_IDS,
+  GOOGLE_MAPS_LANGUAGE,
+  GOOGLE_MAPS_MAP_ID,
+  GOOGLE_MAPS_REGION,
+  hasGoogleMapsApiKey,
+  useGmpQuotaExceeded,
+} from '../lib/googleMaps.ts';
 import { getStoreTheme, type StoreThemeKind } from '../lib/storeTheme.ts';
 
 const CUSTOM_STYLE_URL = (import.meta.env.VITE_MAPLIBRE_STYLE_URL as string | undefined)?.trim() || '';
@@ -65,6 +83,13 @@ const UNIVERSE_PIN_COLORS: Record<StoreThemeKind, { bg: string; glow: string }> 
   fashion: { bg: '#6D28D9', glow: 'rgba(109, 40, 217, 0.35)' },
   shoes: { bg: '#EA580C', glow: 'rgba(234, 88, 12, 0.35)' },
 };
+
+interface LocatorStoreItem {
+  store: Store;
+  coords: { lat: number; lng: number };
+  theme: ReturnType<typeof getStoreTheme>;
+  productCount: number;
+}
 
 function resolveStoreCoordinates(store: Store, index: number): { lat: number; lng: number } {
   if (typeof store.lat === 'number' && Number.isFinite(store.lat) && typeof store.lng === 'number' && Number.isFinite(store.lng)) {
@@ -249,6 +274,164 @@ function createStorePopupDom(
   return root;
 }
 
+interface GoogleStoreMarkerProps {
+  item: LocatorStoreItem;
+  isSelected: boolean;
+  infoWindowOpen: boolean;
+  onSelect: (storeId: string) => void;
+  onCloseInfoWindow: () => void;
+  onOpenStore: (slug: string) => void;
+}
+
+const GoogleStoreMarker: React.FC<GoogleStoreMarkerProps> = ({
+  item,
+  isSelected,
+  infoWindowOpen,
+  onSelect,
+  onCloseInfoWindow,
+  onOpenStore,
+}) => {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  const palette = UNIVERSE_PIN_COLORS[item.theme.kind];
+  const navUrl = buildDefaultNavigationUrl(item.store, item.coords);
+
+  return (
+    <>
+      <AdvancedMarker
+        ref={markerRef}
+        position={item.coords}
+        title={item.store.name}
+        zIndex={isSelected ? 50 : 10}
+        onClick={() => onSelect(item.store.id)}
+      >
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Localiser ${item.store.name}`}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelect(item.store.id);
+            }
+          }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: isSelected ? '6px 11px' : '5px 9px',
+            borderRadius: '9999px',
+            border: isSelected ? '2.5px solid #FACC15' : '2px solid #FFFFFF',
+            background: isSelected ? '#0A2540' : palette.bg,
+            color: '#FFFFFF',
+            fontSize: '11px',
+            fontWeight: 700,
+            lineHeight: 1,
+            whiteSpace: 'nowrap',
+            cursor: 'pointer',
+            boxShadow: isSelected
+              ? `0 10px 24px rgba(10, 37, 64, 0.45), 0 0 0 4px ${palette.glow}`
+              : `0 6px 14px ${palette.glow}`,
+            transition: 'transform 150ms ease, box-shadow 150ms ease',
+          }}
+        >
+          <span
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '9999px',
+              background: isSelected ? '#FACC15' : '#FFFFFF',
+            }}
+          />
+          <span>{item.store.name.split(' ')[0]}</span>
+        </div>
+      </AdvancedMarker>
+
+      {isSelected && infoWindowOpen && marker && (
+        <InfoWindow anchor={marker} maxWidth={270} onCloseClick={onCloseInfoWindow}>
+          <div className="min-w-[215px] max-w-[255px] text-xs text-[#0A2540]">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#2563EB]">
+              {item.theme.universeLabel}
+            </p>
+            <p className="mt-0.5 text-[13px] font-extrabold">{item.store.name}</p>
+            <p className="mt-0.5 text-[11px] text-slate-600">{item.store.specialty}</p>
+            <p className="mt-1.5 text-[11px] text-slate-700">{item.store.address || item.store.city}</p>
+            <p className="mt-1 text-[11px] font-semibold text-[#16A34A]">
+              ★ {(item.store.rating ?? 4.8).toFixed(1)} · {item.productCount} produits actifs
+            </p>
+            <div className="mt-2 flex gap-1.5">
+              <a
+                href={navUrl}
+                target={navUrl.startsWith('http') ? '_blank' : undefined}
+                rel={navUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                role="button"
+                aria-label={`Y aller (${item.store.name})`}
+                className="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8]"
+              >
+                Y aller
+              </a>
+              <button
+                type="button"
+                onClick={() => onOpenStore(item.store.slug)}
+                className="flex-1 rounded-lg bg-[#0A2540] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1E3A8A]"
+              >
+                Voir vitrine →
+              </button>
+            </div>
+          </div>
+        </InfoWindow>
+      )}
+    </>
+  );
+};
+
+interface GoogleStoreMapViewportProps {
+  stores: LocatorStoreItem[];
+  storeIdsSignature: string;
+  fitAllTrigger: number;
+  focusTrigger: number;
+  focusLat: number | null;
+  focusLng: number | null;
+}
+
+const GoogleStoreMapViewport: React.FC<GoogleStoreMapViewportProps> = ({
+  stores,
+  storeIdsSignature,
+  fitAllTrigger,
+  focusTrigger,
+  focusLat,
+  focusLng,
+}) => {
+  const map = useMap();
+  const coreLib = useMapsLibrary('core');
+  const storesRef = useRef(stores);
+  storesRef.current = stores;
+
+  useEffect(() => {
+    if (!map || !coreLib || storesRef.current.length === 0) return;
+    if (storesRef.current.length === 1) {
+      map.panTo(storesRef.current[0].coords);
+      map.setZoom(13);
+      return;
+    }
+    const bounds = new coreLib.LatLngBounds();
+    for (const item of storesRef.current) {
+      bounds.extend(item.coords);
+    }
+    map.fitBounds(bounds, 56);
+  }, [map, coreLib, storeIdsSignature, fitAllTrigger]);
+
+  useEffect(() => {
+    if (!map || focusTrigger === 0 || focusLat === null || focusLng === null) return;
+    map.panTo({ lat: focusLat, lng: focusLng });
+    const currentZoom = map.getZoom() ?? 6;
+    if (currentZoom < 13) {
+      map.setZoom(13);
+    }
+  }, [map, focusTrigger, focusLat, focusLng]);
+
+  return null;
+};
+
 export interface StoreLocatorViewProps {
   snapshot: CatalogSnapshot;
   filteredStores?: Store[];
@@ -264,12 +447,15 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
   onToggleFavoriteStore,
   onOpenStore,
 }) => {
+  const gmpQuotaExceeded = useGmpQuotaExceeded();
+  const useGoogleMaps = hasGoogleMapsApiKey && !gmpQuotaExceeded;
+
   const storesToDisplay = useMemo(
     () => filteredStores ?? snapshot.stores,
     [filteredStores, snapshot.stores],
   );
 
-  const locatorStores = useMemo(
+  const locatorStores = useMemo<LocatorStoreItem[]>(
     () =>
       storesToDisplay.map((store, idx) => ({
         store,
@@ -283,14 +469,17 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(
     locatorStores[0]?.store.id ?? null,
   );
+  const [infoWindowOpen, setInfoWindowOpen] = useState(true);
+  const [fitAllTrigger, setFitAllTrigger] = useState(0);
+  const [focusTrigger, setFocusTrigger] = useState(0);
   const [mapInitError, setMapInitError] = useState<string | null>(null);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const mapLoadedRef = useRef(false);
   const markersRef = useRef<
-    Map<string, { marker: maplibregl.Marker; popup: maplibregl.Popup }>
-  >(new Map());
+    Record<string, { marker: maplibregl.Marker; popup: maplibregl.Popup }>
+  >({});
   const onOpenStoreRef = useRef(onOpenStore);
   onOpenStoreRef.current = onOpenStore;
 
@@ -304,7 +493,16 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
     }
   }, [locatorStores, selectedStoreId]);
 
+  const selectedEntry = useMemo(
+    () => locatorStores.find((item) => item.store.id === selectedStoreId) ?? null,
+    [locatorStores, selectedStoreId],
+  );
+
   const fitAllStores = useCallback(() => {
+    if (useGoogleMaps) {
+      setFitAllTrigger((c) => c + 1);
+      return;
+    }
     const map = mapRef.current;
     if (!map || locatorStores.length === 0) return;
 
@@ -319,16 +517,21 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
       bounds.extend([item.coords.lng, item.coords.lat]);
     }
     map.fitBounds(bounds, { padding: 56, maxZoom: 14, duration: 700 });
-  }, [locatorStores]);
+  }, [locatorStores, useGoogleMaps]);
 
   const focusStoreOnMap = useCallback(
     (storeId: string) => {
       setSelectedStoreId(storeId);
+      setInfoWindowOpen(true);
+      if (useGoogleMaps) {
+        setFocusTrigger((c) => c + 1);
+        return;
+      }
       const entry = locatorStores.find((item) => item.store.id === storeId);
       const map = mapRef.current;
       if (!entry || !map) return;
 
-      for (const [id, handle] of markersRef.current.entries()) {
+      for (const [id, handle] of Object.entries(markersRef.current)) {
         if (id === storeId) {
           if (!handle.popup.isOpen()) {
             handle.marker.togglePopup();
@@ -344,12 +547,14 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
         duration: 650,
       });
     },
-    [locatorStores],
+    [locatorStores, useGoogleMaps],
   );
 
-  // Initialize MapLibre GL once when container mounts
+  const storeIdsSignature = locatorStores.map((s) => s.store.id).join(',');
+
+  // Fallback MapLibre GL initialization when Google Maps API key is unavailable or quota exceeded
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (useGoogleMaps || !mapContainerRef.current || mapRef.current) return;
 
     setMapInitError(null);
     let map: maplibregl.Map;
@@ -365,7 +570,7 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
     } catch (err) {
       setMapInitError(
         err instanceof Error
-          ? `Carte MapLibre indisponible : ${err.message}`
+          ? `Carte indisponible : ${err.message}`
           : 'Impossible d’initialiser la carte interactive des boutiques.',
       );
       return;
@@ -381,26 +586,27 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
 
     return () => {
       mapLoadedRef.current = false;
-      for (const handle of markersRef.current.values()) {
+      for (const handle of Object.values(markersRef.current)) {
         handle.popup.remove();
         handle.marker.remove();
       }
-      markersRef.current.clear();
+      markersRef.current = {};
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [useGoogleMaps]);
 
-  // Sync custom markers whenever filtered stores or selected store changes
+  // Sync fallback MapLibre markers whenever filtered stores or selected store changes
   useEffect(() => {
+    if (useGoogleMaps) return;
     const map = mapRef.current;
     if (!map) return;
 
-    for (const handle of markersRef.current.values()) {
+    for (const handle of Object.values(markersRef.current)) {
       handle.popup.remove();
       handle.marker.remove();
     }
-    markersRef.current.clear();
+    markersRef.current = {};
 
     for (const item of locatorStores) {
       const isSelected = item.store.id === selectedStoreId;
@@ -430,17 +636,15 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
         popup.addTo(map);
       }
 
-      markersRef.current.set(item.store.id, { marker, popup });
+      markersRef.current[item.store.id] = { marker, popup };
     }
-  }, [locatorStores, selectedStoreId]);
+  }, [useGoogleMaps, locatorStores, selectedStoreId]);
 
-  // Refit bounds when the set of filtered stores changes
-  const storeIdsSignature = locatorStores.map((s) => s.store.id).join(',');
   useEffect(() => {
-    if (mapLoadedRef.current) {
+    if (!useGoogleMaps && mapLoadedRef.current) {
       fitAllStores();
     }
-  }, [storeIdsSignature, fitAllStores]);
+  }, [useGoogleMaps, storeIdsSignature, fitAllStores]);
 
   if (locatorStores.length === 0) {
     return (
@@ -455,6 +659,8 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
       </div>
     );
   }
+
+  const defaultCenter = locatorStores[0]?.coords ?? { lat: -18.898, lng: 47.522 };
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -536,9 +742,9 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
         })}
       </div>
 
-      {/* Interactive MapLibre GL Canvas */}
+      {/* Interactive Google Maps Canvas (with automatic MapLibre fallback) */}
       <div className="lg:col-span-8">
-        {mapInitError ? (
+        {!useGoogleMaps && mapInitError ? (
           <div className="tb-card flex h-[480px] flex-col items-center justify-center p-6 text-center text-xs">
             <MapPin className="h-8 w-8 text-[#2563EB]" />
             <p className="mt-2 font-bold text-[#0A2540]">{mapInitError}</p>
@@ -548,16 +754,64 @@ export const StoreLocatorView: React.FC<StoreLocatorViewProps> = ({
           </div>
         ) : (
           <div className="relative h-[480px] lg:h-[560px] w-full overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F1F5F9] shadow-sm">
-            <div
-              ref={mapContainerRef}
-              className="h-full w-full"
-              aria-label="Carte interactive des boutiques TechBoutique"
-            />
+            {useGoogleMaps ? (
+              <APIProvider
+                apiKey={GOOGLE_MAPS_API_KEY}
+                language={GOOGLE_MAPS_LANGUAGE}
+                region={GOOGLE_MAPS_REGION}
+                libraries={['marker']}
+              >
+                <div
+                  className="h-full w-full"
+                  aria-label="Carte interactive Google Maps des boutiques TechBoutique"
+                >
+                  <GoogleMap
+                    mapId={GOOGLE_MAPS_MAP_ID}
+                    internalUsageAttributionIds={GOOGLE_MAPS_ATTRIBUTION_IDS}
+                    defaultCenter={defaultCenter}
+                    defaultZoom={6}
+                    gestureHandling="greedy"
+                    mapTypeControl={false}
+                    streetViewControl={false}
+                    fullscreenControl={false}
+                    style={{ width: '100%', height: '100%' }}
+                  >
+                    <GoogleStoreMapViewport
+                      stores={locatorStores}
+                      storeIdsSignature={storeIdsSignature}
+                      fitAllTrigger={fitAllTrigger}
+                      focusTrigger={focusTrigger}
+                      focusLat={selectedEntry?.coords.lat ?? null}
+                      focusLng={selectedEntry?.coords.lng ?? null}
+                    />
+                    {locatorStores.map((item) => (
+                      <GoogleStoreMarker
+                        key={item.store.id}
+                        item={item}
+                        isSelected={item.store.id === selectedStoreId}
+                        infoWindowOpen={infoWindowOpen}
+                        onSelect={focusStoreOnMap}
+                        onCloseInfoWindow={() => setInfoWindowOpen(false)}
+                        onOpenStore={onOpenStore}
+                      />
+                    ))}
+                  </GoogleMap>
+                </div>
+              </APIProvider>
+            ) : (
+              <div
+                ref={mapContainerRef}
+                className="h-full w-full"
+                aria-label="Carte interactive des boutiques TechBoutique"
+              />
+            )}
 
             {/* Top-left count & verified badge */}
             <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-2 rounded-xl bg-white/95 px-3 py-1.5 text-[11px] font-bold text-[#0A2540] shadow-md backdrop-blur">
               <ShieldCheck className="h-3.5 w-3.5 text-[#16A34A]" />
-              <span>{locatorStores.length} boutique(s) sur MapLibre GL</span>
+              <span>
+                {locatorStores.length} boutique(s) sur {useGoogleMaps ? 'Google Maps' : 'MapLibre GL'}
+              </span>
             </div>
 
             {/* Bottom-left universe legend */}

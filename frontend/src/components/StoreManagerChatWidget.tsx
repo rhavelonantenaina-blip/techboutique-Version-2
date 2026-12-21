@@ -243,12 +243,18 @@ export const StoreManagerChatWidget: React.FC<StoreManagerChatWidgetProps> = ({
           {/* Chat Header */}
           <header className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#FAFBFD] px-4 py-3 dark:border-slate-800 dark:bg-slate-900/95">
             <div className="flex min-w-0 items-center gap-2.5">
-              <img
-                src={store.image}
-                alt={store.name}
-                referrerPolicy="no-referrer"
-                className="h-9 w-9 shrink-0 rounded-full border border-[#E2E8F0] object-cover dark:border-slate-700"
-              />
+              {store.image ? (
+                <img
+                  src={store.image}
+                  alt={store.name}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 shrink-0 rounded-full border border-[#E2E8F0] object-cover dark:border-slate-700"
+                />
+              ) : (
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-[#EEF2F7] text-[#0A2540] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  <StoreIcon className="h-4 w-4" />
+                </div>
+              )}
               <div className="min-w-0">
                 <p className="truncate font-display text-xs font-bold text-[#0A2540] dark:text-slate-100">
                   {manager.name}

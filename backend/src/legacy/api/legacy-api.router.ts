@@ -40,6 +40,7 @@ import {
   SUBSCRIPTION_PLAN_CATALOG,
   VALID_SUBSCRIPTION_STATUSES,
 } from '../../../../shared/types.ts';
+import { STORE_IMAGES } from '../../../../shared/catalog.seed.ts';
 import {
   checkLoginRateLimit,
   clearStaffSessionCookies,
@@ -55,9 +56,12 @@ import {
   parseCookies,
   recordLoginFailure,
   requirePermissions,
+  requireSuperadmin,
   safeDownloadFileName,
+  sanitizeSafeImageUrl,
   sanitizeText,
   securityHeaders,
+  sessionCookieOptions,
   signSessionToken,
   validatePasswordStrength,
   verifyPassword,
@@ -616,12 +620,208 @@ export function createApiRouter() {
     res.status(result.deduplicated ? 200 : 201).json(result);
   });
 
+  router.get('/public/payment-destinations', (req, res) => {
+    const rawIds = typeof req.query.storeIds === 'string' ? req.query.storeIds : '';
+    const storeIds = rawIds
+      .split(',')
+      .map((s) => sanitizeText(s, 80))
+      .filter(Boolean);
+    res.json({ destinations: dbStore.listPublicPaymentDestinations(storeIds) });
+  });
+
+  router.post('/public/payments/mobile-money', publicWriteLimiter, (req, res) => {
+    const body = req.body ?? {};
+    const optClient = resolveOptionalClientId(req);
+    const orderId = sanitizeText(body.orderId, 80);
+    if (!orderId) {
+      res.status(400).json({ error: 'Identifiant de commande requis.' });
+      return;
+    }
+    const order = dbStore.orders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Commande introuvable.' });
+      return;
+    }
+    if (
+      optClient.customerId &&
+      order.customerId !== 'cust-guest' &&
+      order.customerId !== optClient.customerId
+    ) {
+      res.status(403).json({ error: 'Cette commande ne correspond pas à votre compte.' });
+      return;
+    }
+    if (order.status === 'cancelled' || order.status === 'refunded') {
+      res.status(400).json({ error: 'Impossible de soumettre un paiement pour une commande annulée ou remboursée.' });
+      return;
+    }
+    if (order.paymentStatus === 'paid') {
+      res.status(400).json({ error: 'Cette commande est déjà intégralement payée.' });
+      return;
+    }
+
+    const rawOperator = String(body.operator ?? body.method ?? 'MVOLA').toUpperCase();
+    if (!['MVOLA', 'ORANGE_MONEY', 'AIRTEL_MONEY'].includes(rawOperator)) {
+      res.status(400).json({ error: 'Opérateur Mobile Money invalide (MVola, Orange Money ou Airtel Money).' });
+      return;
+    }
+    const beneficiaryPhone = sanitizeText(body.beneficiaryPhone, 40);
+    const beneficiaryName = sanitizeText(body.beneficiaryName, 120) || undefined;
+    const payerName = sanitizeText(body.payerName, 120);
+    const simRegisteredName = sanitizeText(body.simRegisteredName, 120);
+    const payerPhone = sanitizeText(body.payerPhone, 30) || undefined;
+    const reference = sanitizeText(body.reference, 80);
+    const smsProof = sanitizeText(body.smsProof, 500) || undefined;
+
+    if (!beneficiaryPhone) {
+      res.status(400).json({ error: 'Le numéro Mobile Money du bénéficiaire est requis.' });
+      return;
+    }
+    if (!payerName) {
+      res.status(400).json({ error: 'Le nom de l’envoyeur est requis.' });
+      return;
+    }
+    if (!simRegisteredName) {
+      res.status(400).json({ error: 'Le nom inscrit sur la puce Mobile Money est requis.' });
+      return;
+    }
+    if (!reference) {
+      res.status(400).json({ error: 'La référence d’envoi (SMS opérateur) est requise.' });
+      return;
+    }
+
+    // Derive payable amount from the server-side order total (never trust arbitrary client amounts)
+    const isPartial = body.paymentMode === 'partial';
+    const expectedAmount = isPartial ? Math.round(order.totalAmount * 0.5) : Math.round(order.totalAmount);
+    const idempotencyKey = sanitizeText(body.idempotencyKey || `mm-${order.id}-${reference}`, 120);
+
+    const allocations = order.storeAllocations.length > 0
+      ? order.storeAllocations
+      : [{ storeId: order.boutiqueId ?? dbStore.stores[0]?.id ?? 'store-technova', storeName: '', subtotal: expectedAmount, status: order.status, itemsCount: 1 }];
+    const allocTotal = allocations.reduce((sum, a) => sum + Math.max(0, a.subtotal), 0) || expectedAmount;
+
+    const createdRequests = [];
+    let deduplicated = false;
+    let remainingAmount = expectedAmount;
+
+    for (let i = 0; i < allocations.length; i++) {
+      const alloc = allocations[i];
+      const shareAmount = i === allocations.length - 1
+        ? Math.max(1, remainingAmount)
+        : Math.max(1, Math.round((expectedAmount * Math.max(0, alloc.subtotal)) / allocTotal));
+      remainingAmount -= shareAmount;
+
+      const reqRes = dbStore.createPaymentRequest({
+        storeId: alloc.storeId,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerId: order.customerId,
+        amount: shareAmount,
+        method: rawOperator as 'MVOLA' | 'ORANGE_MONEY' | 'AIRTEL_MONEY',
+        reference,
+        smsProof,
+        beneficiaryPhone,
+        beneficiaryName,
+        payerPhone,
+        payerName,
+        simRegisteredName,
+        idempotencyKey,
+        submittedById: optClient.clientId ?? order.customerId,
+      });
+      if (!reqRes.ok) {
+        res.status(400).json({ error: reqRes.error });
+        return;
+      }
+      if (reqRes.deduplicated) deduplicated = true;
+      createdRequests.push(reqRes.payment);
+    }
+
+    res.status(deduplicated ? 200 : 201).json({
+      ok: true,
+      pendingVerification: true,
+      deduplicated,
+      order,
+      paymentRequest: createdRequests[0],
+      paymentRequests: createdRequests,
+    });
+  });
+
   router.post('/public/payments', publicWriteLimiter, (req, res) => {
     const body = req.body ?? {};
+    const method = (body.method as PaymentMethod) || 'mobile_money';
+    const isManualMobileMoney =
+      method === 'mobile_money' &&
+      Boolean(body.manualVerification || body.simRegisteredName || body.beneficiaryPhone || body.smsProof);
+
+    if (isManualMobileMoney) {
+      const optClient = resolveOptionalClientId(req);
+      const orderId = sanitizeText(body.orderId, 80);
+      const order = dbStore.orders.find((o) => o.id === orderId);
+      if (!order) {
+        res.status(404).json({ error: 'Commande introuvable.' });
+        return;
+      }
+      if (
+        optClient.customerId &&
+        order.customerId !== 'cust-guest' &&
+        order.customerId !== optClient.customerId
+      ) {
+        res.status(403).json({ error: 'Cette commande ne correspond pas à votre compte.' });
+        return;
+      }
+      if (order.status === 'cancelled' || order.status === 'refunded') {
+        res.status(400).json({ error: 'Impossible de soumettre un paiement pour une commande annulée ou remboursée.' });
+        return;
+      }
+      if (order.paymentStatus === 'paid') {
+        res.status(400).json({ error: 'Cette commande est déjà intégralement payée.' });
+        return;
+      }
+      const rawOperator = String(body.operator ?? 'MVOLA').toUpperCase();
+      const opMethod: 'MVOLA' | 'ORANGE_MONEY' | 'AIRTEL_MONEY' =
+        rawOperator === 'ORANGE_MONEY' || rawOperator === 'AIRTEL_MONEY' ? rawOperator : 'MVOLA';
+      const reference = sanitizeText(body.reference, 80);
+      const payerName = sanitizeText(body.payerName, 120);
+      const simRegisteredName = sanitizeText(body.simRegisteredName || payerName, 120);
+      const beneficiaryPhone = sanitizeText(body.beneficiaryPhone, 40) || undefined;
+      const expectedAmount = body.paymentMode === 'partial'
+        ? Math.round(order.totalAmount * 0.5)
+        : Math.round(order.totalAmount);
+      const storeId = order.storeAllocations[0]?.storeId ?? order.boutiqueId ?? dbStore.stores[0]?.id ?? '';
+      const reqRes = dbStore.createPaymentRequest({
+        storeId,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerId: order.customerId,
+        amount: Math.max(1, expectedAmount),
+        method: opMethod,
+        reference,
+        smsProof: body.smsProof ? sanitizeText(body.smsProof, 500) : undefined,
+        beneficiaryPhone,
+        beneficiaryName: body.beneficiaryName ? sanitizeText(body.beneficiaryName, 120) : undefined,
+        payerPhone: body.payerPhone ? sanitizeText(body.payerPhone, 30) : undefined,
+        payerName: payerName || undefined,
+        simRegisteredName: simRegisteredName || undefined,
+        idempotencyKey: sanitizeText(body.idempotencyKey || crypto.randomUUID(), 120),
+        submittedById: optClient.clientId ?? order.customerId,
+      });
+      if (!reqRes.ok) {
+        res.status(400).json({ error: reqRes.error });
+        return;
+      }
+      res.status(reqRes.deduplicated ? 200 : 201).json({
+        ok: true,
+        pendingVerification: true,
+        deduplicated: Boolean(reqRes.deduplicated),
+        order,
+        paymentRequest: reqRes.payment,
+      });
+      return;
+    }
+
     const result = dbStore.confirmPayment({
       orderId: sanitizeText(body.orderId, 80),
       idempotencyKey: sanitizeText(body.idempotencyKey || crypto.randomUUID(), 120),
-      method: (body.method as PaymentMethod) || 'mobile_money',
+      method,
       amount: Number(body.amount ?? 0),
       reference: body.reference ? sanitizeText(body.reference, 120) : undefined,
     });
@@ -1471,20 +1671,9 @@ export function createApiRouter() {
     const token = signSessionToken({ userId: user.id, role: user.role, sessionId: staffSession.id });
     const csrfToken = crypto.randomBytes(24).toString('hex');
 
-    res.cookie('tb_session', token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 8 * 3600 * 1000,
-    });
-    res.cookie('tb_csrf', csrfToken, {
-      httpOnly: false,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 8 * 3600 * 1000,
-    });
+    const maxAge = 8 * 3600 * 1000;
+    res.cookie('tb_session', token, sessionCookieOptions(req, { httpOnly: true, maxAge }));
+    res.cookie('tb_csrf', csrfToken, sessionCookieOptions(req, { httpOnly: false, maxAge }));
 
     res.json({
       user: sanitizeUser(user),
@@ -1509,20 +1698,9 @@ export function createApiRouter() {
     const token = signSessionToken({ userId: user.id, role: user.role, sessionId: staffSession.id });
     const csrfToken = crypto.randomBytes(24).toString('hex');
 
-    res.cookie('tb_session', token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 8 * 3600 * 1000,
-    });
-    res.cookie('tb_csrf', csrfToken, {
-      httpOnly: false,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 8 * 3600 * 1000,
-    });
+    const maxAge = 8 * 3600 * 1000;
+    res.cookie('tb_session', token, sessionCookieOptions(req, { httpOnly: true, maxAge }));
+    res.cookie('tb_csrf', csrfToken, sessionCookieOptions(req, { httpOnly: false, maxAge }));
 
     res.json({
       user: sanitizeUser(user),
@@ -1546,11 +1724,11 @@ export function createApiRouter() {
       }
     } catch (error) {
       console.error('[auth] Staff logout revocation failed:', error);
-      clearStaffSessionCookies(res);
+      clearStaffSessionCookies(res, req);
       res.status(503).json({ error: 'Session locale fermée, mais la révocation serveur a échoué. Réessayez lorsque la connexion sera rétablie.' });
       return;
     }
-    clearStaffSessionCookies(res);
+    clearStaffSessionCookies(res, req);
     res.json({ ok: true });
   });
 
@@ -2907,10 +3085,16 @@ export function createApiRouter() {
     res.json({ assets: dbStore.listDigitalAssets(storeId) });
   });
 
-  // M13 — Paiements (revue staff : caisse → admin → propriétaire)
+  // M13 — Paiements (revue staff : caisse ou admin boutique → confirmation)
   router.get('/payments', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
-    const storeId = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds[0];
-    res.json({ payments: dbStore.listPaymentRequests(storeId) });
+    const storeScope = req.staffUser!.role === 'SUPERADMIN' ? undefined : req.staffUser!.storeIds;
+    res.json({ payments: dbStore.listPaymentRequests(storeScope) });
+  });
+
+  router.post('/payments/:id/confirm', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
+    const r = dbStore.confirmManualPaymentRequest(req.staffUser!, String(req.params.id));
+    if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+    res.json({ payment: r.payment, order: r.order });
   });
 
   router.post('/payments/:id/verify', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
@@ -2931,7 +3115,7 @@ export function createApiRouter() {
     res.json({ payment: r.payment });
   });
 
-  router.post('/payments/:id/reject', staffAuthGuard, requirePermissions('payment.approve'), (req: AuthenticatedRequest, res) => {
+  router.post('/payments/:id/reject', staffAuthGuard, requirePermissions('payment.verify'), (req: AuthenticatedRequest, res) => {
     const r = dbStore.rejectPayment(req.staffUser!, String(req.params.id), String(req.body?.reason ?? ''));
     if (!r.ok) { res.status(400).json({ error: r.error }); return; }
     res.json({ payment: r.payment });
@@ -3165,14 +3349,14 @@ export function createApiRouter() {
     res.json({ ok: true, ...dbStore.resetCatalog() });
   });
 
-  router.get('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
-    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
-    const lifecycle = typeof req.query.lifecycle === 'string' ? req.query.lifecycle : undefined;
-    const organizationId = typeof req.query.organizationId === 'string' ? req.query.organizationId : undefined;
+  router.get('/platform/boutiques', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+    const search = typeof req.query.search === 'string' ? sanitizeText(req.query.search, 120) : undefined;
+    const lifecycle = typeof req.query.lifecycle === 'string' ? sanitizeText(req.query.lifecycle, 40) : undefined;
+    const organizationId = typeof req.query.organizationId === 'string' ? sanitizeText(req.query.organizationId, 80) : undefined;
     res.json({ boutiques: dbStore.listBoutiques({ search, lifecycle, organizationId }) });
   });
 
-  router.post('/platform/boutiques', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+  router.post('/platform/boutiques', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.createBoutique(req.staffUser!, req.body ?? {});
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
     try {
@@ -3184,13 +3368,13 @@ export function createApiRouter() {
     res.status(201).json({ boutique: result.store });
   });
 
-  router.get('/platform/boutiques/:id', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+  router.get('/platform/boutiques/:id', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
     const store = dbStore.getBoutique(String(req.params.id));
     if (!store) { res.status(404).json({ error: 'Boutique introuvable.' }); return; }
     res.json({ boutique: store, history: dbStore.boutiqueHistory(store.id) });
   });
 
-  router.patch('/platform/boutiques/:id', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+  router.patch('/platform/boutiques/:id', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.updateBoutique(req.staffUser!, String(req.params.id), req.body ?? {});
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
     try {
@@ -3203,21 +3387,28 @@ export function createApiRouter() {
     res.json({ boutique: result.store });
   });
 
-  router.post('/platform/boutiques/:id/transition', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
-    const action = String(req.body?.action ?? '');
+  router.post('/platform/boutiques/:id/transition', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+    const action = typeof req.body?.action === 'string' ? req.body.action.trim() : '';
     if (!['activate', 'suspend', 'reactivate', 'archive'].includes(action)) {
       res.status(400).json({ error: 'Action invalide.' });
       return;
     }
-    const result = dbStore.transitionBoutique(req.staffUser!, String(req.params.id), action as 'activate' | 'suspend' | 'reactivate' | 'archive', String(req.body?.motif ?? ''));
+    const motif = typeof req.body?.motif === 'string' ? sanitizeText(req.body.motif, 400) : '';
+    const result = dbStore.transitionBoutique(req.staffUser!, String(req.params.id), action as 'activate' | 'suspend' | 'reactivate' | 'archive', motif);
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+    try {
+      await dbStore.flushRemoteSync();
+    } catch {
+      res.status(503).json({ error: 'Transition non confirmée : la base de données est indisponible.' });
+      return;
+    }
     res.json({ boutique: result.store });
   });
 
-  router.post('/platform/boutiques/:id/admin-invitation', staffAuthGuard, requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+  router.post('/platform/boutiques/:id/admin-invitation', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const result = dbStore.inviteBoutiqueAdmin(req.staffUser!, String(req.params.id), {
-      name: req.body?.name ? String(req.body.name) : undefined,
-      email: String(req.body?.email ?? ''),
+      name: typeof req.body?.name === 'string' ? sanitizeText(req.body.name, 120) : undefined,
+      email: typeof req.body?.email === 'string' ? sanitizeText(req.body.email, 160) : '',
     });
     if (!result.ok) { res.status(400).json({ error: result.error }); return; }
     try {
@@ -4297,52 +4488,95 @@ export function createApiRouter() {
   // SUPERADMIN ROUTES (Stores & Subscriptions)
   // =========================================================================
 
-  router.get('/stores', staffAuthGuard, requirePermissions('stores.manage'), (_req, res) => {
+  router.get('/stores', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), (_req, res) => {
     res.json({ stores: dbStore.stores });
   });
 
-  router.post('/stores', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
-    const body = req.body ?? {};
+  router.post('/stores', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    if (typeof body.name !== 'string') {
+      res.status(400).json({ error: 'Nom de boutique requis.' });
+      return;
+    }
     const name = sanitizeText(body.name, 140);
     if (!name) {
       res.status(400).json({ error: 'Nom de boutique requis.' });
       return;
     }
-    const slug = slugify(body.slug || name);
+    if (body.slug !== undefined && typeof body.slug !== 'string') {
+      res.status(400).json({ error: 'Slug de boutique invalide.' });
+      return;
+    }
+    const slug = slugify(typeof body.slug === 'string' && body.slug.trim() ? sanitizeText(body.slug, 140) : name);
+    if (!slug) {
+      res.status(400).json({ error: 'Slug de boutique invalide.' });
+      return;
+    }
     if (dbStore.stores.some((s) => s.slug === slug)) {
       res.status(400).json({ error: 'Ce slug boutique existe déjà.' });
       return;
     }
+    let subscriptionPlan: SubscriptionPlan = 'trial';
+    if (body.subscriptionPlan !== undefined) {
+      if (
+        typeof body.subscriptionPlan !== 'string' ||
+        !VALID_SUBSCRIPTION_PLANS.includes(body.subscriptionPlan as SubscriptionPlan)
+      ) {
+        res.status(400).json({
+          error: `Plan d’abonnement invalide. Valeurs autorisées : ${VALID_SUBSCRIPTION_PLANS.join(', ')}.`,
+        });
+        return;
+      }
+      subscriptionPlan = body.subscriptionPlan as SubscriptionPlan;
+    }
+    const imageCheck = sanitizeSafeImageUrl(body.image, 500);
+    if (!imageCheck.ok) {
+      res.status(400).json({ error: imageCheck.error });
+      return;
+    }
+    const city = typeof body.city === 'string' && body.city.trim()
+      ? sanitizeText(body.city, 100)
+      : 'Antananarivo';
+    const specialty = typeof body.specialty === 'string' && body.specialty.trim()
+      ? sanitizeText(body.specialty, 140)
+      : 'Commerce multi-catégories';
+    const description = typeof body.description === 'string'
+      ? sanitizeText(body.description, 1000)
+      : '';
     const store = {
       id: `store-${crypto.randomUUID().slice(0, 8)}`,
       slug,
       name,
-      city: sanitizeText(body.city || 'Antananarivo', 100),
-      specialty: sanitizeText(body.specialty || 'Commerce multi-catégories', 140),
-      description: sanitizeText(body.description || '', 1000),
+      city,
+      specialty,
+      description,
       status: 'active' as const,
-      image: dbStore.stores[0].image,
-      subscriptionPlan: (body.subscriptionPlan as SubscriptionPlan) || 'trial',
+      image: imageCheck.url || dbStore.stores[0]?.image || STORE_IMAGES.technova,
+      subscriptionPlan,
       published: false,
+      verified: body.verified === true,
+      lifecycle: 'BROUILLON' as const,
       createdAt: new Date().toISOString(),
     };
     const catalog = getSubscriptionPlanCatalog(store.subscriptionPlan);
-    dbStore.subscriptions.push({
+    const subscription = {
       id: `sub-${crypto.randomUUID().slice(0, 8)}`,
       storeId: store.id,
       storeName: store.name,
       plan: store.subscriptionPlan,
       monthlyFee: catalog?.monthlyFee ?? 0,
       annualFee: catalog?.annualFee ?? 0,
-      status: 'trial',
-      renewalDate: '2026-12-31',
+      status: 'trial' as const,
+      renewalDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
       quotaUsers: catalog?.quotaUsers ?? 0,
       quotaProducts: catalog?.quotaProducts ?? null,
       quotaSales: catalog?.quotaSales ?? null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    dbStore.stores.push(store);
+    dbStore.subscriptions.push(subscription);
     dbStore.addAudit({
       entityType: 'store',
       entityId: store.id,
@@ -4353,21 +4587,155 @@ export function createApiRouter() {
       summary: `Création boutique ${store.name} par Superadmin`,
     });
     dbStore.save();
+    try {
+      await dbStore.flushRemoteSync();
+    } catch {
+      dbStore.stores = dbStore.stores.filter((s) => s.id !== store.id);
+      dbStore.subscriptions = dbStore.subscriptions.filter((s) => s.id !== subscription.id);
+      res.status(503).json({ error: 'Création non confirmée : la base de données est indisponible.' });
+      return;
+    }
     res.status(201).json({ store });
   });
 
-  router.put('/stores/:id/publish', staffAuthGuard, requirePermissions('stores.manage'), (req, res) => {
+  router.put('/stores/:id', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
     const store = dbStore.stores.find((s) => s.id === req.params.id);
     if (!store) {
       res.status(404).json({ error: 'Boutique introuvable.' });
       return;
     }
-    store.published = !store.published;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    if (
+      body.status !== undefined &&
+      body.status !== 'active' &&
+      body.status !== 'inactive' &&
+      body.status !== 'suspended'
+    ) {
+      res.status(400).json({ error: 'Statut de boutique invalide.' });
+      return;
+    }
+    if (body.subscriptionPlan !== undefined) {
+      if (
+        typeof body.subscriptionPlan !== 'string' ||
+        !VALID_SUBSCRIPTION_PLANS.includes(body.subscriptionPlan as SubscriptionPlan)
+      ) {
+        res.status(400).json({
+          error: `Plan d’abonnement invalide. Valeurs autorisées : ${VALID_SUBSCRIPTION_PLANS.join(', ')}.`,
+        });
+        return;
+      }
+    }
+    if (body.verified !== undefined && typeof body.verified !== 'boolean') {
+      res.status(400).json({ error: 'Le champ verified doit être un booléen.' });
+      return;
+    }
+    if (body.published !== undefined && typeof body.published !== 'boolean') {
+      res.status(400).json({ error: 'Le champ published doit être un booléen.' });
+      return;
+    }
+    const imageCheck = sanitizeSafeImageUrl(body.image, 500);
+    if (!imageCheck.ok) {
+      res.status(400).json({ error: imageCheck.error });
+      return;
+    }
+
+    if (body.status === 'active' || body.status === 'inactive' || body.status === 'suspended') {
+      const suspended = body.status === 'suspended' || body.status === 'inactive';
+      store.status = suspended ? 'inactive' : 'active';
+      store.lifecycle = suspended ? 'SUSPENDUE' : 'ACTIVE';
+      if (suspended) store.published = false;
+    }
+    if (typeof body.verified === 'boolean') store.verified = body.verified;
+    if (typeof body.published === 'boolean') {
+      store.published = body.published;
+      if (store.published) {
+        store.status = 'active';
+        store.lifecycle = 'ACTIVE';
+      } else if (store.lifecycle !== 'SUSPENDUE' && store.lifecycle !== 'ARCHIVEE') {
+        store.lifecycle = 'BROUILLON';
+      }
+    }
+    if (typeof body.name === 'string' && body.name.trim()) store.name = sanitizeText(body.name, 140);
+    if (typeof body.city === 'string' && body.city.trim()) store.city = sanitizeText(body.city, 100);
+    if (typeof body.specialty === 'string' && body.specialty.trim()) store.specialty = sanitizeText(body.specialty, 140);
+    if (typeof body.description === 'string') store.description = sanitizeText(body.description, 1000);
+    if (imageCheck.url) store.image = imageCheck.url;
+    if (typeof body.subscriptionPlan === 'string') {
+      const nextPlan = body.subscriptionPlan as SubscriptionPlan;
+      store.subscriptionPlan = nextPlan;
+      const sub = dbStore.subscriptions.find((s) => s.storeId === store.id);
+      if (sub) {
+        const cat = getSubscriptionPlanCatalog(nextPlan);
+        sub.plan = nextPlan;
+        if (cat) {
+          sub.monthlyFee = cat.monthlyFee;
+          sub.annualFee = cat.annualFee;
+          sub.quotaUsers = cat.quotaUsers;
+          sub.quotaProducts = cat.quotaProducts;
+          sub.quotaSales = cat.quotaSales;
+        }
+        sub.updatedAt = new Date().toISOString();
+      }
+    }
+    dbStore.addAudit({
+      entityType: 'store',
+      entityId: store.id,
+      action: 'update',
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: store.id,
+      summary: `Mise à jour gouvernance boutique ${store.name} (${store.status}, ${store.published ? 'publiée' : 'brouillon'})`,
+    });
+    dbStore.catalogVersion = `v1-${Date.now()}`;
     dbStore.save();
+    try {
+      await dbStore.flushRemoteSync();
+    } catch {
+      res.status(503).json({ error: 'Mise à jour non confirmée : la base de données est indisponible.' });
+      return;
+    }
     res.json({ store });
   });
 
-  router.put('/stores/:id/delivery-zones', staffAuthGuard, requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
+  router.put('/stores/:id/publish', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), async (req: AuthenticatedRequest, res) => {
+    const store = dbStore.stores.find((s) => s.id === req.params.id);
+    if (!store) {
+      res.status(404).json({ error: 'Boutique introuvable.' });
+      return;
+    }
+    const nextPublished = !store.published;
+    if (nextPublished && (store.lifecycle === 'SUSPENDUE' || store.lifecycle === 'ARCHIVEE' || store.status === 'inactive')) {
+      res.status(400).json({ error: 'Impossible de publier une boutique suspendue ou archivée. Réactivez-la d’abord.' });
+      return;
+    }
+    store.published = nextPublished;
+    if (store.published) {
+      store.status = 'active';
+      store.lifecycle = 'ACTIVE';
+    } else if (store.lifecycle !== 'SUSPENDUE' && store.lifecycle !== 'ARCHIVEE') {
+      store.lifecycle = 'BROUILLON';
+    }
+    dbStore.addAudit({
+      entityType: 'store',
+      entityId: store.id,
+      action: store.published ? 'publish' : 'unpublish',
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: store.id,
+      summary: `${store.published ? 'Publication' : 'Dépublication'} boutique ${store.name}`,
+    });
+    dbStore.catalogVersion = `v1-${Date.now()}`;
+    dbStore.save();
+    try {
+      await dbStore.flushRemoteSync();
+    } catch {
+      res.status(503).json({ error: 'Publication non confirmée : la base de données est indisponible.' });
+      return;
+    }
+    res.json({ store });
+  });
+
+  router.put('/stores/:id/delivery-zones', staffAuthGuard, requireSuperadmin(), requirePermissions('stores.manage'), (req: AuthenticatedRequest, res) => {
     const rawZones = Array.isArray(req.body?.zones) ? req.body.zones : null;
     if (!rawZones) { res.status(400).json({ error: 'Liste de zones requise.' }); return; }
     const zones: DeliveryZone[] = rawZones.map((zone: Record<string, unknown>) => ({
@@ -4531,7 +4899,59 @@ export function createApiRouter() {
     res.status(201).json({ invoice });
   });
 
-  router.put('/subscriptions/:id', staffAuthGuard, requirePermissions('subscriptions.manage'), (req, res) => {
+  router.post('/subscriptions', staffAuthGuard, requirePermissions('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
+    const body = req.body ?? {};
+    const storeId = sanitizeText(body.storeId ?? '', 80);
+    const store = dbStore.stores.find((s) => s.id === storeId);
+    if (!store) {
+      res.status(404).json({ error: 'Boutique introuvable.' });
+      return;
+    }
+    if (dbStore.subscriptions.some((s) => s.storeId === store.id)) {
+      res.status(400).json({ error: 'Cette boutique possède déjà un abonnement. Modifiez l’abonnement existant.' });
+      return;
+    }
+    const plan: SubscriptionPlan = VALID_SUBSCRIPTION_PLANS.includes(body.plan) ? body.plan : 'essentiel';
+    const status = VALID_SUBSCRIPTION_STATUSES.includes(body.status) ? body.status : 'active';
+    const catalog = getSubscriptionPlanCatalog(plan);
+    const monthlyFee = body.monthlyFee !== undefined && Number.isFinite(Number(body.monthlyFee)) && Number(body.monthlyFee) >= 0
+      ? Number(body.monthlyFee)
+      : (catalog?.monthlyFee ?? 0);
+    const renewalDate = typeof body.renewalDate === 'string' && body.renewalDate.trim()
+      ? sanitizeText(body.renewalDate, 40)
+      : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const now = new Date().toISOString();
+    const subscription = {
+      id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+      storeId: store.id,
+      storeName: store.name,
+      plan,
+      monthlyFee,
+      annualFee: catalog?.annualFee ?? monthlyFee * 10,
+      status,
+      renewalDate,
+      quotaUsers: catalog?.quotaUsers ?? 1,
+      quotaProducts: catalog?.quotaProducts ?? null,
+      quotaSales: catalog?.quotaSales ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    dbStore.subscriptions.push(subscription);
+    store.subscriptionPlan = plan;
+    dbStore.addAudit({
+      entityType: 'subscription',
+      entityId: subscription.id,
+      action: 'create',
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: store.id,
+      summary: `Création abonnement ${plan} (${status}) pour ${store.name}`,
+    });
+    dbStore.save();
+    res.status(201).json({ subscription });
+  });
+
+  router.put('/subscriptions/:id', staffAuthGuard, requirePermissions('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
     const idx = dbStore.subscriptions.findIndex((s) => s.id === req.params.id);
     if (idx === -1) {
       res.status(404).json({ error: 'Abonnement introuvable.' });
@@ -4550,13 +4970,30 @@ export function createApiRouter() {
       res.status(400).json({ error: 'Montant mensuel invalide.' });
       return;
     }
+    const catalog = getSubscriptionPlanCatalog(validPlan);
     dbStore.subscriptions[idx] = {
       ...curr,
       plan: validPlan,
       status: validStatus,
       monthlyFee: nextFee,
+      annualFee: catalog?.annualFee ?? curr.annualFee,
+      quotaUsers: catalog?.quotaUsers ?? curr.quotaUsers,
+      quotaProducts: catalog?.quotaProducts ?? curr.quotaProducts,
+      quotaSales: catalog?.quotaSales ?? curr.quotaSales,
       renewalDate: typeof body.renewalDate === 'string' && body.renewalDate.trim() ? sanitizeText(body.renewalDate, 40) : curr.renewalDate,
+      updatedAt: new Date().toISOString(),
     };
+    const store = dbStore.stores.find((s) => s.id === curr.storeId);
+    if (store) store.subscriptionPlan = validPlan;
+    dbStore.addAudit({
+      entityType: 'subscription',
+      entityId: curr.id,
+      action: 'update',
+      actorId: req.staffUser!.id,
+      actorName: req.staffUser!.name,
+      storeId: curr.storeId,
+      summary: `Mise à jour abonnement ${curr.storeName} : ${validPlan} (${validStatus})`,
+    });
     dbStore.save();
     res.json({ subscription: dbStore.subscriptions[idx] });
   });

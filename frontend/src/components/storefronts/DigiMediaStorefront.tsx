@@ -89,12 +89,14 @@ export const DigiMediaStorefront: React.FC<StorefrontProps> = ({
           onClick={() => onOpenProduct(prod.id)}
           className="my-5 aspect-[4/3] w-full overflow-hidden rounded-xs bg-white/80 dark:bg-slate-800"
         >
-          <img
-            src={prod.images[0] || store.image}
-            alt={prod.name}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
+          {(prod.images[0] || store.image) && (
+            <img
+              src={prod.images[0] || store.image}
+              alt={prod.name}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          )}
         </button>
 
         <div className="flex items-end justify-between gap-3 pt-1">
@@ -209,12 +211,14 @@ export const DigiMediaStorefront: React.FC<StorefrontProps> = ({
         <div className="grid min-h-[420px] grid-cols-1 lg:min-h-[480px] lg:grid-cols-2">
           {/* Left Cobalt Blue Panel */}
           <div className="relative flex flex-col justify-between overflow-hidden bg-[#146EF5] p-6 sm:p-10">
-            <img
-              src={store.image}
-              alt={store.name}
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover opacity-25 mix-blend-luminosity"
-            />
+            {store.image && (
+              <img
+                src={store.image}
+                alt={store.name}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-cover opacity-25 mix-blend-luminosity"
+              />
+            )}
             <div className="relative z-10 flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.15em] text-blue-100">
               <span>{store.specialty}</span>
               <span>★ {(store.rating ?? 4.9).toFixed(1)} · Accès instantané</span>
@@ -317,12 +321,14 @@ export const DigiMediaStorefront: React.FC<StorefrontProps> = ({
           <div className="lg:col-span-6">
             <div className="relative overflow-hidden border border-white/20 bg-[#0B0B0D] p-5 shadow-2xl">
               <div className="aspect-[16/10] w-full overflow-hidden">
-                <img
-                  src={blueBandProduct?.images[0] || store.image}
-                  alt={blueBandProduct?.name || store.name}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover opacity-90"
-                />
+                {(blueBandProduct?.images[0] || store.image) && (
+                  <img
+                    src={blueBandProduct?.images[0] || store.image}
+                    alt={blueBandProduct?.name || store.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover opacity-90"
+                  />
+                )}
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -415,12 +421,14 @@ export const DigiMediaStorefront: React.FC<StorefrontProps> = ({
         <div className="mx-auto grid max-w-[1400px] grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:px-8">
           <div className="space-y-6 lg:col-span-7">
             <div className="relative overflow-hidden border border-white/10 bg-[#141519]">
-              <img
-                src={darkBandProduct?.images[0] || store.image}
-                alt={darkBandProduct?.name || store.name}
-                referrerPolicy="no-referrer"
-                className="aspect-[16/9] w-full object-cover opacity-80"
-              />
+              {(darkBandProduct?.images[0] || store.image) && (
+                <img
+                  src={darkBandProduct?.images[0] || store.image}
+                  alt={darkBandProduct?.name || store.name}
+                  referrerPolicy="no-referrer"
+                  className="aspect-[16/9] w-full object-cover opacity-80"
+                />
+              )}
               <div className="p-4 sm:absolute sm:bottom-4 sm:left-4 sm:p-0">
                 {renderFloatingDarkSpotCard(darkBandProduct)}
               </div>

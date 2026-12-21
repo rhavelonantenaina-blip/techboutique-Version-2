@@ -19,7 +19,7 @@
     "migrate:pg": "tsx backend/src/infrastructure/persistence/migrate-sqlite-to-postgres.ts",
     "backup": "tsx backend/src/infrastructure/persistence/backup.ts",
     "provision:superadmin": "tsx backend/src/infrastructure/bootstrap/provision-superadmin.ts",
-    "build:mobile": "VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://tchboutique-version-2-9rci.vercel.app} vite build --config frontend/vite.config.ts",
+    "build:mobile": "VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://techboutique-version-2-9rci.vercel.app} vite build --config frontend/vite.config.ts",
     "android:sync": "npm run build:mobile && cap sync android",
     "sync:clients": "npm run build && npm run android:sync",
     "android:open": "cap open android",

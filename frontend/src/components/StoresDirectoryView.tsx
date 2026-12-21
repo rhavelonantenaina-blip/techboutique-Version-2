@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Clock, Heart, LayoutGrid, Map as MapIcon, MapPin, Search, ShieldCheck, Star } from 'lucide-react';
+import { Clock, Heart, LayoutGrid, Map as MapIcon, MapPin, Search, ShieldCheck, Star, Store as StoreIcon } from 'lucide-react';
 import type { CatalogSnapshot, Product, ProductVariant, PublicClientAccount, Store } from '../../../shared/types.ts';
 import { apiRequest } from '../lib/api.ts';
 import { getStoreTheme, type StoreThemeKind } from '../lib/storeTheme.ts';
@@ -306,12 +306,18 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
             <div key={store.id} className="tb-card tb-card-hover flex flex-col overflow-hidden">
               <div className={`h-1.5 w-full ${theme.barClass}`} />
               <div className="relative h-44 bg-[#0A2540]">
-                <img
-                  src={store.image}
-                  alt={store.name}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
+                {store.image ? (
+                  <img
+                    src={store.image}
+                    alt={store.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-white/40">
+                    <StoreIcon className="h-12 w-12" />
+                  </div>
+                )}
                 {store.verified && (
                   <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-lg bg-[#061A2C]/90 px-2.5 py-1 text-[11px] font-semibold text-[#FACC15]">
                     <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
