@@ -23,6 +23,7 @@ import { buildOtpAuthUrl, generateTotpSecret, verifyTotp } from '../../legacy/se
 import { decryptApplicationSecret, encryptApplicationSecret } from '../../legacy/security/security.ts';
 import type {
   AfterSalesCase,
+  AttributeDefinition,
   AuditLog,
   B2BMessage,
   B2BQuoteOffer,
@@ -313,7 +314,11 @@ this.posSessions = loaded.posSessions;
       this.paymentDestinations = loaded.paymentDestinations ?? [];
       this.staffUsers = loaded.staffUsers;
       this.staffSessions = loaded.staffSessions;
-      this.subscriptions = loaded.subscriptions;
+      this.subscriptions = loaded.subscriptions.map((s) =>
+        s.status === 'trial' && s.renewalDate === '2026-12-01' && s.trialEndsAt && new Date(s.trialEndsAt) > new Date()
+          ? { ...s, renewalDate: s.trialEndsAt.slice(0, 10) }
+          : s,
+      );
     this.subscriptionOrders = loaded.subscriptionOrders ?? [];
     this.saasInvoices = loaded.saasInvoices ?? [];
     this.saasPayments = loaded.saasPayments ?? [];
@@ -926,6 +931,160 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         changed = true;
       }
     }
+
+    // Ensure Techzone IT Solution categories & attributes (RAM, STOCKAGE, PROCESSEUR, PORTS, RESOLUTION)
+    // exist even on already-seeded real databases.
+    const findOrCreateCat = (
+      matchFn: (c: Category) => boolean,
+      fallback: { slug: string; name: string; parentSlug?: string; banner: string },
+    ): Category => {
+      const existing = this.categories.find(matchFn);
+      if (existing) return existing;
+      const parent = fallback.parentSlug
+        ? this.categories.find((c) => c.slug === fallback.parentSlug)
+        : undefined;
+      const created: Category = {
+        id: `cat-${fallback.slug}`,
+        code: fallback.slug,
+        slug: fallback.slug,
+        name: fallback.name,
+        parentId: parent?.id ?? null,
+        level: parent ? (parent.level ?? 0) + 1 : 0,
+        status: 'active',
+        order: this.categories.length + 1,
+        description: `${fallback.name} — catalogue Techzone IT Solution`,
+        seoTitle: `${fallback.name} | TechBoutique`,
+        seoDescription: `Découvrez nos produits ${fallback.name}.`,
+        metaTitle: `${fallback.name} | TechBoutique`,
+        metaDescription: `${fallback.name} TechBoutique`,
+        bannerUrl: fallback.banner,
+        showInMenu: true,
+        showOnHome: false,
+        channels: ['marketplace', 'pos', 'b2b'],
+        attributes: [],
+        version: 1,
+      };
+      this.categories.push(created);
+      changed = true;
+      return created;
+    };
+
+    const ensureAttrs = (cat: Category, defs: AttributeDefinition[]): void => {
+      if (!Array.isArray(cat.attributes)) {
+        cat.attributes = [];
+      }
+      for (const def of defs) {
+        const exists = cat.attributes.some(
+          (a) => a.key.toLowerCase() === def.key.toLowerCase(),
+        );
+        if (!exists) {
+          cat.attributes.push({ ...def });
+          cat.version = (cat.version ?? 1) + 1;
+          changed = true;
+        }
+      }
+    };
+
+    const laptopsCat = findOrCreateCat(
+      (c) =>
+        c.slug === 'ordinateurs-portables' ||
+        c.name.trim().toLowerCase() === 'ordinateurs portables',
+      {
+        slug: 'ordinateurs-portables',
+        name: 'Ordinateurs portables',
+        parentSlug: 'informatique',
+        banner: STORE_IMAGES.technova,
+      },
+    );
+    ensureAttrs(laptopsCat, [
+      {
+        key: 'RAM',
+        label: 'Mémoire RAM',
+        fieldType: 'number',
+        unit: 'Go',
+        values: ['8 Go', '16 Go', '32 Go', '64 Go'],
+        filterable: true,
+        comparable: true,
+        order: 1,
+        storeVisible: true,
+      },
+      {
+        key: 'STOCKAGE',
+        label: 'Stockage',
+        fieldType: 'number',
+        unit: 'Go',
+        values: ['256 Go', '512 Go', '1000 Go'],
+        filterable: true,
+        comparable: false,
+        order: 2,
+        storeVisible: true,
+      },
+      {
+        key: 'PROCESSEUR',
+        label: 'Processeur',
+        fieldType: 'text',
+        values: [],
+        filterable: false,
+        comparable: false,
+        order: 3,
+        storeVisible: true,
+      },
+    ]);
+
+    const routersCat = findOrCreateCat(
+      (c) =>
+        c.slug === 'routeurs' ||
+        c.slug === 'routeurs-wifi' ||
+        c.name.trim().toLowerCase() === 'routeurs' ||
+        c.name.trim().toLowerCase() === 'routeurs & wi-fi',
+      {
+        slug: 'routeurs',
+        name: 'Routeurs',
+        parentSlug: 'reseau',
+        banner: STORE_IMAGES.infoconnect,
+      },
+    );
+    ensureAttrs(routersCat, [
+      {
+        key: 'PORTS',
+        label: 'Nombre de ports',
+        fieldType: 'number',
+        values: [],
+        filterable: false,
+        comparable: false,
+        order: 1,
+        storeVisible: true,
+      },
+    ]);
+
+    const camerasCat = findOrCreateCat(
+      (c) =>
+        c.slug === 'cameras' ||
+        c.slug === 'cameras-ip-poe' ||
+        c.slug === 'securite-videosurveillance' ||
+        c.name.trim().toLowerCase() === 'caméras' ||
+        c.name.trim().toLowerCase() === 'cameras',
+      {
+        slug: 'cameras',
+        name: 'Caméras',
+        parentSlug: 'reseau',
+        banner: STORE_IMAGES.infoconnect,
+      },
+    );
+    ensureAttrs(camerasCat, [
+      {
+        key: 'RESOLUTION',
+        label: 'Résolution',
+        fieldType: 'number',
+        unit: 'MP',
+        values: ['2 MP', '4 MP', '8 MP'],
+        filterable: true,
+        comparable: false,
+        order: 1,
+        storeVisible: true,
+      },
+    ]);
+
     return changed;
   }
 
@@ -1747,7 +1906,7 @@ this.posSessions = loaded.posSessions;
         monthlyFee: catalog?.monthlyFee ?? 0,
         annualFee: catalog?.annualFee ?? 0,
         status: 'trial',
-        renewalDate: '2026-12-01',
+        renewalDate: trialEndsAt.slice(0, 10),
         trialEndsAt,
         quotaUsers: catalog?.quotaUsers ?? 0,
         quotaProducts: catalog?.quotaProducts ?? null,
@@ -2609,8 +2768,9 @@ this.posSessions = loaded.posSessions;
     const allPublicStores = this.listPublicStores();
     const activeStores = allPublicStores.map((s) => {
       const sub = this.subscriptions.find((x) => x.storeId === s.id);
+      const effectiveEnd = sub?.status === 'trial' && sub.trialEndsAt ? sub.trialEndsAt : sub?.renewalDate;
       const expired = sub
-        ? sub.status === 'past_due' || sub.status === 'suspended' || new Date(sub.renewalDate) < now
+        ? sub.status === 'past_due' || sub.status === 'suspended' || (effectiveEnd ? new Date(effectiveEnd) < now : false)
         : false;
       return { ...s, subscriptionExpired: expired } as Store;
     });

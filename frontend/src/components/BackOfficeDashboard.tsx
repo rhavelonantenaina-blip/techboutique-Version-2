@@ -1,5 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { ShieldAlert, ShoppingCart, Store as StoreIcon } from 'lucide-react';
+import {
+  Box,
+  ChevronRight,
+  ClipboardList,
+  Clock,
+  Coins,
+  CreditCard,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingCart,
+  Store as StoreIcon,
+  User,
+} from 'lucide-react';
 import type {
   AuditLog,
   CatalogSnapshot,
@@ -12,11 +24,6 @@ import type {
   SubscriptionRecord,
 } from '../../../shared/types.ts';
 import { formatAriary, hasPermission } from '../../../shared/rules.ts';
-import {
-  DashCapsuleBarChartCard,
-  DashLineChartCard,
-  DashTrendAreaCard,
-} from './DashboardWidgets.tsx';
 
 interface BackOfficeDashboardProps {
   staffUser: PublicStaffUser;
@@ -29,6 +36,157 @@ interface BackOfficeDashboardProps {
   subscriptions?: SubscriptionRecord[];
   auditLogs?: AuditLog[];
   onSelectModule: (module: string) => void;
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  SUPERADMIN: 'Superadmin',
+  ADMIN: 'Admin',
+  MANAGER: 'Responsable',
+  CASHIER: 'Caissier',
+  STOCK_KEEPER: 'Magasinier',
+  SUPPORT: 'Support',
+};
+
+function EmptyPanelState({
+  icon: Icon,
+  message = 'Aucune donnée à afficher',
+}: {
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  message?: string;
+}) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center py-10 sm:py-12 text-center">
+      <div className="relative flex h-20 w-20 items-center justify-center">
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-[42%_58%_52%_48%/48%_42%_58%_52%] bg-[#EEF1FC] dark:bg-indigo-950/60"
+        />
+        <Icon className="relative h-8 w-8 text-[#6366F1] dark:text-indigo-400" strokeWidth={1.7} />
+      </div>
+      <p className="mt-4 text-sm font-medium text-slate-600 dark:text-slate-400">{message}</p>
+    </div>
+  );
+}
+
+interface KpiCardProps {
+  label: string;
+  value: string | number;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  tileClassName: string;
+  onClick?: () => void;
+}
+
+function DashboardKpiCard({ label, value, icon: Icon, tileClassName, onClick }: KpiCardProps) {
+  const interactive = Boolean(onClick);
+  const baseClass =
+    'group flex w-full items-center justify-between gap-3 rounded-2xl border border-[#E4E9F4] bg-white p-4 sm:p-5 text-left shadow-[0_4px_18px_rgba(15,23,42,0.035)] transition-all duration-150 dark:border-slate-800 dark:bg-[#0F1A2E]';
+  const interactiveClass = interactive
+    ? 'hover:border-[#C7D7FE] hover:shadow-[0_8px_24px_rgba(37,99,235,0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] cursor-pointer'
+    : 'cursor-default';
+
+  const content = (
+    <>
+      <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+        <span className={`flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl ${tileClassName}`}>
+          <Icon className="h-5 w-5" strokeWidth={1.85} />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-xs sm:text-[13px] font-medium text-slate-500 dark:text-slate-400">
+            {label}
+          </p>
+          <p className="mt-0.5 truncate font-display text-lg sm:text-[22px] font-bold tracking-tight tabular-nums text-[#0B162C] dark:text-white">
+            {value}
+          </p>
+        </div>
+      </div>
+      {interactive && (
+        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#2563EB] dark:text-slate-500" />
+      )}
+    </>
+  );
+
+  if (interactive) {
+    return (
+      <button type="button" onClick={onClick} className={`${baseClass} ${interactiveClass}`}>
+        {content}
+      </button>
+    );
+  }
+  return <div className={`${baseClass} ${interactiveClass}`}>{content}</div>;
+}
+
+interface BarDatum {
+  label: string;
+  value: number;
+  displayValue: string;
+  detailText: string;
+  highlight?: boolean;
+}
+
+function InlineCapsuleBars({ items }: { items: BarDatum[] }) {
+  const defaultFocus = Math.max(0, items.findIndex((i) => i.highlight));
+  const [activeIdx, setActiveIdx] = useState(defaultFocus);
+  const clampedIdx = Math.min(activeIdx, Math.max(0, items.length - 1));
+  const maxVal = Math.max(1, ...items.map((i) => i.value));
+  const activeItem = items[clampedIdx] ?? items[0];
+
+  return (
+    <div className="flex flex-1 flex-col justify-between pt-3">
+      {activeItem && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#F4F7FC] px-3.5 py-2 text-xs dark:bg-slate-800/70">
+          <div className="min-w-0 truncate text-slate-600 dark:text-slate-300">
+            <span className="font-semibold text-[#0B162C] dark:text-white">{activeItem.label}</span>
+            <span className="mx-1.5 text-slate-400" aria-hidden="true">·</span>
+            <span>{activeItem.detailText}</span>
+          </div>
+          <span className="shrink-0 font-display font-bold tabular-nums text-[#2563EB] dark:text-blue-400">
+            {activeItem.displayValue}
+          </span>
+        </div>
+      )}
+
+      <div className="mt-5 flex h-36 items-end justify-between gap-2.5 border-b border-dashed border-[#E2E8F0] pb-2 dark:border-slate-700">
+        {items.map((bar, idx) => {
+          const pct = Math.max(18, Math.round((bar.value / maxVal) * 100));
+          const isSelected = idx === clampedIdx;
+          const isHighlighted = bar.highlight || isSelected;
+          return (
+            <button
+              key={bar.label}
+              type="button"
+              onClick={() => setActiveIdx(idx)}
+              aria-label={`${bar.label} : ${bar.displayValue}`}
+              className="group flex h-full flex-1 flex-col items-center justify-end focus-visible:outline-none"
+            >
+              <div
+                style={{ height: `${pct}%` }}
+                className={`w-full max-w-[44px] rounded-[12px] border transition-all duration-200 ${
+                  isHighlighted
+                    ? 'border-[#2563EB]/25 bg-gradient-to-b from-[#2563EB] via-[#4F7DF9] to-[#DCE8FF] shadow-[0_6px_16px_rgba(37,99,235,0.2)] dark:to-blue-900/70'
+                    : 'border-[#E2E8F0] bg-[#EEF2FA] group-hover:border-[#BFDBFE] group-hover:bg-[#E0EAFF] dark:border-slate-700 dark:bg-slate-800'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-2 flex justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        {items.map((bar, idx) => (
+          <button
+            key={bar.label}
+            type="button"
+            onClick={() => setActiveIdx(idx)}
+            className={`flex-1 truncate text-center ${
+              idx === clampedIdx ? 'font-semibold text-[#0B162C] dark:text-white' : ''
+            }`}
+          >
+            {bar.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function BackOfficeDashboard({
@@ -44,6 +202,11 @@ export function BackOfficeDashboard({
   onSelectModule,
 }: BackOfficeDashboardProps) {
   const isSuperadmin = staffUser.role === 'SUPERADMIN';
+  const canViewOrders = hasPermission(staffUser, 'orders.view');
+  const canViewCatalog = hasPermission(staffUser, 'catalog.view');
+  const canViewStock = hasPermission(staffUser, 'stock.view');
+  const canViewReports = hasPermission(staffUser, 'reports.view');
+  const canViewCustomers = hasPermission(staffUser, 'customers.view');
 
   // Derived store-scoped / order data
   const paidOrders = useMemo(() => orders.filter((o) => o.paymentStatus === 'paid'), [orders]);
@@ -51,18 +214,17 @@ export function BackOfficeDashboard({
     () => orders.filter((o) => o.status === 'pending' || o.status === 'preparing'),
     [orders],
   );
-  const paidRevenue = paidOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-  const lowStock = stock.filter((s) => s.available < s.alertThreshold).length;
-  const totalStock = stock.reduce((sum, s) => sum + s.available, 0);
-  const paidRatePct = orders.length > 0 ? Math.round((paidOrders.length / orders.length) * 100) : 0;
-  const fulfillmentPct = orders.length > 0 ? Math.round((orders.filter((o) => o.status === 'completed' || o.status === 'ready').length / orders.length) * 100) : 0;
-  const orderTrendPoints = useMemo(
-    () => paidOrders.slice(0, 5).reverse().map((o) => ({
-      label: o.orderNumber.replace('CMD-', '#'),
-      primary: o.totalAmount,
-      primaryDisplay: formatAriary(o.totalAmount),
-    })),
+  const paidRevenue = useMemo(
+    () => paidOrders.reduce((sum, o) => sum + o.totalAmount, 0),
     [paidOrders],
+  );
+  const lowStock = useMemo(
+    () => stock.filter((s) => s.available < s.alertThreshold).length,
+    [stock],
+  );
+  const totalStock = useMemo(
+    () => stock.reduce((sum, s) => sum + s.available, 0),
+    [stock],
   );
 
   // Derived platform-wide Superadmin analytics
@@ -82,10 +244,6 @@ export function BackOfficeDashboard({
     () => subscriptions.filter((s) => s.status === 'active'),
     [subscriptions],
   );
-  const trialSubs = useMemo(
-    () => subscriptions.filter((s) => s.status === 'trial'),
-    [subscriptions],
-  );
   const alertSubs = useMemo(
     () => subscriptions.filter((s) => s.status === 'past_due' || s.status === 'suspended'),
     [subscriptions],
@@ -94,38 +252,36 @@ export function BackOfficeDashboard({
     () => activeSubs.reduce((sum, s) => sum + (s.monthlyFee || 0), 0),
     [activeSubs],
   );
-  const subscriptionChartPoints = useMemo(
-    () => subscriptions.slice(0, 6).map((s) => ({
-      label: s.storeName.split(' ')[0],
-      primary: s.monthlyFee || 0,
-      primaryDisplay: formatAriary(s.monthlyFee || 0),
-    })),
-    [subscriptions],
-  );
 
   const visibleStores = useMemo(
-    () => snapshot.stores.filter(
-      (store) => isSuperadmin || staffUser.storeIds.includes(store.id),
-    ),
+    () => snapshot.stores.filter((store) => isSuperadmin || staffUser.storeIds.includes(store.id)),
     [snapshot.stores, isSuperadmin, staffUser.storeIds],
   );
 
+  const storeScopeLabel = useMemo(() => {
+    if (isSuperadmin) return `${platformStores.length} boutique(s)`;
+    if (visibleStores.length === 1) return visibleStores[0].name;
+    if (visibleStores.length > 1) return `${visibleStores.length} boutiques`;
+    return `${staffUser.storeIds.length} boutique(s)`;
+  }, [isSuperadmin, platformStores.length, visibleStores, staffUser.storeIds.length]);
+
   const topStores = useMemo(
-    () => visibleStores
-      .map((store) => ({
-        store,
-        revenue: paidOrders.reduce((total, order) => {
-          const allocation = order.storeAllocations.find((item) => item.storeId === store.id);
-          return total + (allocation?.subtotal ?? 0);
-        }, 0),
-      }))
-      .filter((item) => item.revenue > 0)
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 6),
+    () =>
+      visibleStores
+        .map((store) => ({
+          store,
+          revenue: paidOrders.reduce((total, order) => {
+            const allocation = order.storeAllocations.find((item) => item.storeId === store.id);
+            return total + (allocation?.subtotal ?? 0);
+          }, 0),
+        }))
+        .filter((item) => item.revenue > 0)
+        .sort((a, b) => b.revenue - a.revenue)
+        .slice(0, 6),
     [visibleStores, paidOrders],
   );
 
-  const storeBarItems = useMemo(() => {
+  const storeBarItems = useMemo<BarDatum[]>(() => {
     if (isSuperadmin) {
       return platformStores.slice(0, 6).map((store) => {
         const sub = subscriptions.find((s) => s.storeId === store.id);
@@ -149,413 +305,344 @@ export function BackOfficeDashboard({
     }));
   }, [isSuperadmin, platformStores, subscriptions, snapshot.products, topStores]);
 
-  const spotlightSlides = isSuperadmin
-    ? [
-        {
-          tag: 'Boutiques',
-          title: `${publishedStores.length} / ${platformStores.length} publiées`,
-          body: attentionStores.length > 0
-            ? `${attentionStores.length} boutique(s) en brouillon ou suspendue(s) nécessitent une validation.`
-            : `Toutes les boutiques partenaires sont actives et publiées sur la marketplace.`,
-          ctaLabel: 'Gérer les boutiques',
-          action: () => onSelectModule('stores'),
-        },
-        {
-          tag: 'Abonnements SaaS',
-          title: `${formatAriary(mrr)} / mois`,
-          body: `${activeSubs.length} actif(s), ${trialSubs.length} en essai, ${alertSubs.length} impayé(s) ou suspendu(s).`,
-          ctaLabel: 'Voir abonnements',
-          action: () => onSelectModule('subscriptions'),
-        },
-        {
-          tag: 'Gouvernance & Audit',
-          title: `${auditLogs.length} événement(s) tracé(s)`,
-          body: `${snapshot.products.length} produit(s) et ${snapshot.variants.length} variante(s) visibles sur la plateforme.`,
-          ctaLabel: 'Journal d’audit',
-          action: () => onSelectModule('audit'),
-        },
-      ]
-    : [
-        hasPermission(staffUser, 'orders.view') && {
-          tag: 'Info du jour',
-          title: paidOrders.length > 0 ? `${paidOrders.length} commandes payées` : 'Aucune vente enregistrée',
-          body: paidOrders.length > 0
-            ? `Chiffre d'affaires réel : ${formatAriary(paidRevenue)} sur ${paidOrders.length} commandes payées.`
-            : 'Les indicateurs apparaîtront dès qu’une commande sera payée.',
-          ctaLabel: 'Voir les commandes',
-          action: () => onSelectModule('orders'),
-        },
-        hasPermission(staffUser, 'stock.view') && {
-          tag: 'Stock',
-          title: stock.length === 0 ? 'Aucune donnée de stock' : lowStock > 0 ? `${lowStock} alerte(s) stock` : 'Stock à jour',
-          body: lowStock > 0
-            ? `${lowStock} produit(s) sont sous le seuil d'alerte. Pensez à réapprovisionner.`
-            : stock.length > 0 ? `${totalStock} unité(s) disponibles selon les données chargées.` : 'Les données de stock ne sont pas encore disponibles.',
-          ctaLabel: 'Gérer le stock',
-          action: () => onSelectModule('stock'),
-        },
-        hasPermission(staffUser, 'catalog.view') && {
-          tag: 'Catalogue',
-          title: `${products.length} produit(s)`,
-          body: products.length > 0
-            ? 'Nombre de produits présents dans le catalogue de votre périmètre.'
-            : 'Aucun produit présent dans le catalogue de votre périmètre.',
-          ctaLabel: 'Voir le catalogue',
-          action: () => onSelectModule('products'),
-        },
-        hasPermission(staffUser, 'reports.view') && {
-          tag: 'Performance',
-          title: orders.length > 0 ? `${fulfillmentPct}% de fulfillment` : 'Aucune commande',
-          body: orders.length > 0
-            ? `${orders.filter((o) => o.status === 'completed' || o.status === 'ready').length} commandes sur ${orders.length} sont prêtes ou terminées.`
-            : 'Les indicateurs apparaîtront dès la réception des premières commandes.',
-          ctaLabel: 'Voir les performances',
-          action: () => onSelectModule('pos_reports'),
-        },
-      ].filter((slide): slide is NonNullable<typeof slide> => Boolean(slide));
-
-  const [spotlightIdx, setSpotlightIdx] = useState(0);
-  const currentSpotlight = spotlightSlides.length > 0
-    ? spotlightSlides[spotlightIdx % spotlightSlides.length]
-    : null;
-
-  // Recent orders for tracking list
-  const recentOrders = orders.slice(0, 4);
+  const recentOrders = orders.slice(0, 5);
   const orderProgress = (o: Order) => {
     const statuses = ['pending', 'confirmed', 'preparing', 'ready', 'completed'];
     const idx = statuses.indexOf(o.status);
     return idx >= 0 ? ((idx + 1) / statuses.length) * 100 : 0;
   };
 
-  const initials = staffUser.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
+  const roleLabel = ROLE_LABELS[staffUser.role] ?? staffUser.role;
+  const alertsCount = alertSubs.length + attentionStores.length;
 
   return (
-    <div className="min-w-0">
-      {/* Contenu principal */}
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Grille supérieure 4 colonnes */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-          {/* Carte 1 : Graphique linéaire */}
-          {isSuperadmin ? (
-            <div className="xl:col-span-1">
-              <DashLineChartCard
-                title="Mensualités SaaS par boutique"
-                actionLabel="Abonnements"
-                onAction={() => onSelectModule('subscriptions')}
-                primaryLabel={`${activeSubs.length} Actif(s)`}
-                secondaryLabel={`${alertSubs.length} Alerte(s)`}
-                points={subscriptionChartPoints}
-              />
-            </div>
-          ) : hasPermission(staffUser, 'orders.view') && (
-            <div className="xl:col-span-1">
-              <DashLineChartCard
-                title="Montants des commandes payées"
-                actionLabel="Détails"
-                onAction={() => onSelectModule('orders')}
-                primaryLabel={`${paidOrders.length} Payées`}
-                secondaryLabel={`${pendingOrders.length} En cours`}
-                points={orderTrendPoints}
-              />
-            </div>
-          )}
+    <div className="space-y-5">
+      {/* Row 1 : 4 KPI Cards */}
+      {isSuperadmin ? (
+        <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+          <DashboardKpiCard
+            label="Boutiques publiées"
+            value={`${publishedStores.length} / ${platformStores.length}`}
+            icon={StoreIcon}
+            tileClassName="bg-[#EEF4FF] text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400"
+            onClick={() => onSelectModule('stores')}
+          />
+          <DashboardKpiCard
+            label="Abonnements actifs"
+            value={activeSubs.length}
+            icon={CreditCard}
+            tileClassName="bg-[#F3EEFF] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-400"
+            onClick={() => onSelectModule('subscriptions')}
+          />
+          <DashboardKpiCard
+            label="MRR SaaS"
+            value={formatAriary(mrr)}
+            icon={Coins}
+            tileClassName="bg-[#EAF6FF] text-[#0284C7] dark:bg-sky-950/60 dark:text-sky-400"
+            onClick={() => onSelectModule('subscriptions')}
+          />
+          <DashboardKpiCard
+            label="Alertes"
+            value={alertsCount}
+            icon={ShieldAlert}
+            tileClassName={
+              alertsCount > 0
+                ? 'bg-[#FFF3EB] text-[#EA580C] dark:bg-orange-950/60 dark:text-orange-400'
+                : 'bg-[#F3EEFF] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-400'
+            }
+            onClick={() => onSelectModule(alertSubs.length > 0 ? 'subscriptions' : 'stores')}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+          <DashboardKpiCard
+            label="Commandes payées"
+            value={canViewOrders ? paidOrders.length : '—'}
+            icon={ShoppingCart}
+            tileClassName="bg-[#EEF4FF] text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400"
+            onClick={canViewOrders ? () => onSelectModule('orders') : undefined}
+          />
+          <DashboardKpiCard
+            label="Commandes en cours"
+            value={canViewOrders ? pendingOrders.length : '—'}
+            icon={Clock}
+            tileClassName="bg-[#F3EEFF] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-400"
+            onClick={canViewOrders ? () => onSelectModule('orders') : undefined}
+          />
+          <DashboardKpiCard
+            label="Chiffre d'affaires"
+            value={canViewOrders ? formatAriary(paidRevenue) : '—'}
+            icon={Coins}
+            tileClassName="bg-[#EAF6FF] text-[#0284C7] dark:bg-sky-950/60 dark:text-sky-400"
+            onClick={
+              canViewReports
+                ? () => onSelectModule('pos_reports')
+                : canViewOrders
+                  ? () => onSelectModule('orders')
+                  : undefined
+            }
+          />
+          <DashboardKpiCard
+            label="Produits"
+            value={canViewCatalog ? products.length : '—'}
+            icon={Box}
+            tileClassName="bg-[#F3EEFF] text-[#6D28D9] dark:bg-violet-950/60 dark:text-violet-400"
+            onClick={canViewCatalog ? () => onSelectModule('products') : undefined}
+          />
+        </div>
+      )}
 
-          {/* Carte 2 : Carte bleue mise en avant */}
-          <div className="xl:col-span-1">
-            <div className="relative rounded-[22px] bg-[#3B66F5] p-5 text-white shadow-lg shadow-[#3B66F5]/25 overflow-hidden flex flex-col justify-between min-h-[200px]">
-              <div className="absolute top-[-30%] right-[-20%] w-[60%] h-[60%] rounded-full bg-white/10 blur-[40px]" />
-              {currentSpotlight ? (
-                <div className="relative z-10">
-                  <div className="flex items-center justify-between mb-3 gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                      {currentSpotlight.tag}
+      {/* Row 2 : 2-Column Analytics Panels */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2 items-stretch">
+        {/* Left Panel */}
+        {isSuperadmin ? (
+          <section className="flex min-h-[280px] flex-col rounded-2xl border border-[#E4E9F4] bg-white p-5 sm:p-6 shadow-[0_4px_18px_rgba(15,23,42,0.035)] dark:border-slate-800 dark:bg-[#0F1A2E]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShieldAlert className="h-[18px] w-[18px] shrink-0 text-[#4F46E5] dark:text-indigo-400" strokeWidth={1.9} />
+                <h3 className="truncate font-display text-[15px] font-bold text-[#0B162C] dark:text-white">
+                  Alertes plateforme
+                </h3>
+              </div>
+              {alertsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectModule(alertSubs.length > 0 ? 'subscriptions' : 'stores')}
+                  className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#2563EB] hover:underline dark:text-blue-400"
+                >
+                  Gérer
+                </button>
+              )}
+            </div>
+
+            {alertsCount > 0 ? (
+              <div className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+                {alertSubs.slice(0, 3).map((sub) => (
+                  <div key={sub.id} className="flex items-center gap-3 py-3 first:pt-1 last:pb-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                      <ShieldAlert className="h-4 w-4" />
                     </span>
-                    {currentSpotlight.action && (
-                      <button
-                        type="button"
-                        onClick={currentSpotlight.action}
-                        className="rounded-full bg-white px-3 py-1 text-[10px] font-bold text-[#3B66F5] hover:bg-slate-100 transition-colors shrink-0"
-                      >
-                        {currentSpotlight.ctaLabel}
-                      </button>
-                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-[#0B162C] dark:text-white">{sub.storeName}</p>
+                      <p className="truncate text-xs text-red-600 dark:text-red-400">Abonnement {sub.status}</p>
+                    </div>
                   </div>
-                  <h3 className="font-display text-lg font-bold mb-2">{currentSpotlight.title}</h3>
-                  <p className="text-xs text-blue-100 leading-relaxed">{currentSpotlight.body}</p>
-                </div>
-              ) : (
-                <p className="relative z-10 text-sm text-blue-100">Aucun indicateur disponible pour votre rôle.</p>
+                ))}
+                {attentionStores.slice(0, 3).map((st) => (
+                  <div key={st.id} className="flex items-center gap-3 py-3 first:pt-1 last:pb-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400">
+                      <StoreIcon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-[#0B162C] dark:text-white">{st.name}</p>
+                      <p className="truncate text-xs text-amber-700 dark:text-amber-400">
+                        {st.status !== 'active' ? 'Boutique suspendue' : 'Brouillon non publié'}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyPanelState icon={ShieldCheck} message="Aucune alerte active" />
+            )}
+          </section>
+        ) : (
+          <section className="flex min-h-[280px] flex-col rounded-2xl border border-[#E4E9F4] bg-white p-5 sm:p-6 shadow-[0_4px_18px_rgba(15,23,42,0.035)] dark:border-slate-800 dark:bg-[#0F1A2E]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Box className="h-[18px] w-[18px] shrink-0 text-[#4F46E5] dark:text-indigo-400" strokeWidth={1.9} />
+                <h3 className="truncate font-display text-[15px] font-bold text-[#0B162C] dark:text-white">
+                  Suivi des commandes
+                </h3>
+              </div>
+              {canViewOrders && recentOrders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectModule('orders')}
+                  className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#2563EB] hover:underline dark:text-blue-400"
+                >
+                  Voir tout
+                </button>
               )}
-              {spotlightSlides.length > 1 && (
-                <div className="relative z-10 flex items-center gap-1.5 mt-4">
-                  {spotlightSlides.map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setSpotlightIdx(idx)}
-                      className={`h-1.5 flex-1 rounded-full transition-all ${
-                        spotlightIdx % spotlightSlides.length === idx ? 'bg-white' : 'bg-white/30 hover:bg-white/50'
-                      }`}
-                    />
-                  ))}
-                </div>
-              )}
+            </div>
+
+            {canViewOrders && recentOrders.length > 0 ? (
+              <div className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+                {recentOrders.map((o) => (
+                  <div key={o.id} className="flex items-center gap-3 py-3 first:pt-1 last:pb-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF4FF] text-[#2563EB] dark:bg-blue-950/50 dark:text-blue-400">
+                      <ShoppingCart className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-[#0B162C] dark:text-white">{o.orderNumber}</p>
+                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">{o.customerName}</p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="text-xs font-bold tabular-nums text-[#0B162C] dark:text-white">
+                        {formatAriary(o.totalAmount)}
+                      </span>
+                      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-[#2563EB]"
+                          style={{ width: `${orderProgress(o)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyPanelState icon={ClipboardList} />
+            )}
+          </section>
+        )}
+
+        {/* Right Panel */}
+        <section className="flex min-h-[280px] flex-col rounded-2xl border border-[#E4E9F4] bg-white p-5 sm:p-6 shadow-[0_4px_18px_rgba(15,23,42,0.035)] dark:border-slate-800 dark:bg-[#0F1A2E]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <StoreIcon className="h-[18px] w-[18px] shrink-0 text-[#4F46E5] dark:text-indigo-400" strokeWidth={1.9} />
+              <h3 className="truncate font-display text-[15px] font-bold text-[#0B162C] dark:text-white">
+                {isSuperadmin ? 'Mensualités SaaS par boutique' : 'Ventes des boutiques de votre périmètre'}
+              </h3>
+            </div>
+            {storeBarItems.length > 0 && (isSuperadmin || canViewReports) && (
+              <button
+                type="button"
+                onClick={() => onSelectModule(isSuperadmin ? 'subscriptions' : 'pos_reports')}
+                className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#2563EB] hover:underline dark:text-blue-400"
+              >
+                {isSuperadmin ? 'Abonnements' : 'Rapports'}
+              </button>
+            )}
+          </div>
+
+          {storeBarItems.length > 0 ? (
+            <InlineCapsuleBars items={storeBarItems} />
+          ) : (
+            <EmptyPanelState icon={StoreIcon} />
+          )}
+        </section>
+      </div>
+
+      {/* Row 3 : Profil & périmètre (+ Boutiques partenaires for Superadmin) */}
+      <div className={isSuperadmin ? 'grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-start' : 'w-full'}>
+        <section
+          className={`rounded-2xl border border-[#E4E9F4] bg-white p-5 sm:p-6 shadow-[0_4px_18px_rgba(15,23,42,0.035)] dark:border-slate-800 dark:bg-[#0F1A2E] ${
+            isSuperadmin ? 'lg:col-span-5' : 'w-full lg:max-w-[460px]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <User className="h-[18px] w-[18px] shrink-0 text-[#4F46E5] dark:text-indigo-400" strokeWidth={1.9} />
+            <h3 className="font-display text-[15px] font-bold text-[#0B162C] dark:text-white">
+              Profil &amp; périmètre
+            </h3>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="flex items-center gap-3.5 py-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#4F46E5] dark:bg-indigo-950/60 dark:text-indigo-400">
+                <StoreIcon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Boutique</p>
+                <p className="truncate text-sm font-semibold text-[#0B162C] dark:text-white">{storeScopeLabel}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3.5 py-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#4F46E5] dark:bg-indigo-950/60 dark:text-indigo-400">
+                <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Rôle</p>
+                <p className="truncate text-sm font-semibold text-[#0B162C] dark:text-white">{roleLabel}</p>
+              </div>
             </div>
           </div>
 
-          {/* Carte 3 : KPI + courbe en escalier */}
           {isSuperadmin ? (
-            <div className="xl:col-span-1">
-              <DashTrendAreaCard
-                title="Revenu SaaS Mensuel (MRR)"
-                headlineValue={formatAriary(mrr)}
-                deltaText={`${activeSubs.length} actif(s) · ${trialSubs.length} essai(s)`}
-                values={subscriptions.length >= 2 ? subscriptions.slice(0, 6).map((s) => s.monthlyFee || 0) : []}
-                labels={subscriptions.length >= 2 ? subscriptions.slice(0, 6).map((s) => s.storeName.split(' ')[0]) : []}
-                onMore={() => onSelectModule('subscriptions')}
-              />
+            <div className="mt-2 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              <span>Publiées : <strong className="text-[#0B162C] dark:text-white">{publishedStores.length}</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>Abonnements : <strong className="text-[#0B162C] dark:text-white">{subscriptions.length}</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>Audit : <strong className="text-[#0B162C] dark:text-white">{auditLogs.length}</strong></span>
             </div>
-          ) : hasPermission(staffUser, 'orders.view') && (
-            <div className="xl:col-span-1">
-              <DashTrendAreaCard
-                title="Chiffre d'Affaires"
-                headlineValue={formatAriary(paidRevenue)}
-                deltaText={`Commandes payées : ${paidRatePct}%`}
-                values={paidOrders.length >= 2 ? paidOrders.slice(0, 5).reverse().map((o) => o.totalAmount) : []}
-                labels={paidOrders.length >= 2 ? paidOrders.slice(0, 5).reverse().map((o) => o.orderNumber.replace('CMD-', '#')) : []}
-                onMore={hasPermission(staffUser, 'reports.view') ? () => onSelectModule('pos_reports') : undefined}
-              />
-            </div>
-          )}
-
-          {/* Carte 4 : Liste de suivi */}
-          {isSuperadmin ? (
-            <div className="xl:col-span-1">
-              <div className="rounded-[22px] border border-[#E8EDF5] bg-white dark:bg-[#111C32] dark:border-[#1E293B] p-5 shadow-sm flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">Alertes plateforme</h3>
+          ) : (canViewCustomers || canViewStock) && (customers.length > 0 || totalStock > 0 || lowStock > 0) ? (
+            <div className="mt-2 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {canViewCustomers && (
+                <span>Clients : <strong className="text-[#0B162C] dark:text-white">{customers.length}</strong></span>
+              )}
+              {canViewCustomers && canViewStock && <span aria-hidden="true">·</span>}
+              {canViewStock && (
+                <span>Stock : <strong className="text-[#0B162C] dark:text-white">{totalStock}</strong></span>
+              )}
+              {canViewStock && lowStock > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
                   <button
                     type="button"
-                    onClick={() => onSelectModule(alertSubs.length > 0 ? 'subscriptions' : 'stores')}
-                    className="text-[10px] font-bold text-[#3B66F5] hover:underline"
+                    onClick={() => onSelectModule('stock')}
+                    className="font-semibold text-amber-700 hover:underline dark:text-amber-400"
                   >
-                    Gérer
+                    {lowStock} alerte(s) stock
                   </button>
-                </div>
-                <div className="space-y-3 flex-1">
-                  {alertSubs.slice(0, 2).map((sub) => (
-                    <div key={sub.id} className="flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50">
-                        <ShieldAlert className="h-3.5 w-3.5" />
-                      </div>
+                </>
+              )}
+            </div>
+          ) : null}
+        </section>
+
+        {isSuperadmin && (
+          <section className="lg:col-span-7 rounded-2xl border border-[#E4E9F4] bg-white p-5 sm:p-6 shadow-[0_4px_18px_rgba(15,23,42,0.035)] dark:border-slate-800 dark:bg-[#0F1A2E]">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <StoreIcon className="h-[18px] w-[18px] shrink-0 text-[#4F46E5] dark:text-indigo-400" strokeWidth={1.9} />
+                <h3 className="truncate font-display text-[15px] font-bold text-[#0B162C] dark:text-white">
+                  Boutiques partenaires
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectModule('stores')}
+                className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#2563EB] hover:underline dark:text-blue-400"
+              >
+                Voir tout
+              </button>
+            </div>
+
+            {platformStores.length > 0 ? (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {platformStores.slice(0, 5).map((store, idx) => {
+                  const sub = subscriptions.find((s) => s.storeId === store.id);
+                  return (
+                    <div key={store.id} className="flex items-center gap-3 py-3 first:pt-3 last:pb-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] font-display text-xs font-bold tabular-nums text-[#4F46E5] dark:bg-indigo-950/60 dark:text-indigo-400">
+                        {idx + 1}
+                      </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-[#0A2540] dark:text-white truncate">{sub.storeName}</p>
-                        <p className="text-[10px] text-red-500 truncate">Abonnement {sub.status}</p>
-                      </div>
-                    </div>
-                  ))}
-                  {attentionStores.slice(0, 3).map((st) => (
-                    <div key={st.id} className="flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/50">
-                        <StoreIcon className="h-3.5 w-3.5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-[#0A2540] dark:text-white truncate">{st.name}</p>
-                        <p className="text-[10px] text-amber-600 truncate">
-                          {st.status !== 'active' ? 'Suspendue' : 'Brouillon non publié'}
+                        <p className="truncate text-sm font-semibold text-[#0B162C] dark:text-white">{store.name}</p>
+                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          {store.subscriptionPlan} · {store.published ? 'Publiée' : 'Brouillon'} · {sub ? sub.status : 'sans abonnement'}
                         </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => onSelectModule('stores')}
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-[#E4E9F4] px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-[#2563EB] hover:text-[#2563EB] dark:border-slate-700 dark:text-slate-300 dark:hover:border-blue-400 dark:hover:text-blue-400"
+                      >
+                        Gérer
+                      </button>
                     </div>
-                  ))}
-                  {alertSubs.length === 0 && attentionStores.length === 0 && (
-                    <p className="text-xs text-emerald-600 dark:text-emerald-400 text-center py-4 font-medium">
-                      Toutes les boutiques et abonnements sont sains.
-                    </p>
-                  )}
-                </div>
+                  );
+                })}
               </div>
-            </div>
-          ) : hasPermission(staffUser, 'orders.view') && (
-            <div className="xl:col-span-1">
-              <div className="rounded-[22px] border border-[#E8EDF5] bg-white dark:bg-[#111C32] dark:border-[#1E293B] p-5 shadow-sm flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">Suivi commandes</h3>
-                  <button
-                    type="button"
-                    onClick={() => onSelectModule('orders')}
-                    className="text-[10px] font-bold text-[#3B66F5] hover:underline"
-                  >
-                    Voir tout
-                  </button>
-                </div>
-                <div className="space-y-3 flex-1">
-                  {recentOrders.length > 0 ? (
-                    recentOrders.map((o) => (
-                      <div key={o.id} className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#3B66F5] dark:bg-blue-950/50">
-                          <ShoppingCart className="h-3.5 w-3.5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-[#0A2540] dark:text-white truncate">
-                            {o.orderNumber}
-                          </p>
-                          <p className="text-[10px] text-slate-400 truncate">{o.customerName}</p>
-                        </div>
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span className="text-[10px] font-bold tabular-nums text-[#0A2540] dark:text-white">
-                            {formatAriary(o.totalAmount)}
-                          </span>
-                          <div className="h-1 w-16 rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#3B66F5]"
-                              style={{ width: `${orderProgress(o)}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-400 text-center py-4">Aucune commande récente</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Grille inférieure 3 colonnes asymétriques */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Carte gauche : Récapitulatif entité (~30%) */}
-          <div className="lg:col-span-3">
-            <div className="rounded-[22px] border border-[#E8EDF5] bg-white dark:bg-[#111C32] dark:border-[#1E293B] p-5 shadow-sm">
-              <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white mb-4">
-                Profil &amp; Périmètre
-              </h3>
-              <div className="flex items-center gap-3 mb-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0A2540] text-white font-display text-sm font-bold">
-                  {initials || 'BO'}
-                </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#0A2540] dark:text-white truncate">{staffUser.name}</p>
-                  <p className="text-[10px] text-slate-500">{staffUser.role}</p>
-                </div>
-              </div>
-              {isSuperadmin ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Boutiques</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {platformStores.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Publiées</p>
-                    <p className="font-display text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                      {publishedStores.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Abonnements</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {subscriptions.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Audit logs</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {auditLogs.length}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Boutiques</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {staffUser.storeIds.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Produits</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {hasPermission(staffUser, 'catalog.view') ? products.length : '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Clients</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {hasPermission(staffUser, 'customers.view') ? customers.length : '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] p-3">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Stock total</p>
-                    <p className="font-display text-lg font-bold text-[#0A2540] dark:text-white mt-1">
-                      {hasPermission(staffUser, 'stock.view') ? totalStock : '—'}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Carte centrale : Histogramme (~45%) */}
-          <div className={isSuperadmin ? 'lg:col-span-5' : 'lg:col-span-9'}>
-            <DashCapsuleBarChartCard
-              title={isSuperadmin ? 'Mensualités SaaS par boutique' : 'Ventes des boutiques de votre périmètre'}
-              actionLabel={isSuperadmin ? 'Abonnements' : hasPermission(staffUser, 'reports.view') ? 'Rapports' : undefined}
-              onAction={isSuperadmin ? () => onSelectModule('subscriptions') : hasPermission(staffUser, 'reports.view') ? () => onSelectModule('pos_reports') : undefined}
-              items={storeBarItems}
-            />
-          </div>
-
-          {isSuperadmin && (
-            <div className="lg:col-span-4">
-              <div className="rounded-[22px] border border-[#E8EDF5] bg-white dark:bg-[#111C32] dark:border-[#1E293B] p-5 shadow-sm">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">
-                    Boutiques partenaires
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => onSelectModule('stores')}
-                    className="text-[10px] font-bold text-[#3B66F5] hover:underline"
-                  >
-                    Voir tout
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {platformStores.slice(0, 4).map((store, idx) => {
-                    const sub = subscriptions.find((s) => s.storeId === store.id);
-                    return (
-                      <div key={store.id} className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#3B66F5] font-display text-[10px] font-bold dark:bg-blue-950/50">
-                          #{idx + 1}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-[#0A2540] dark:text-white truncate">{store.name}</p>
-                          <p className="text-[10px] text-slate-400 truncate">
-                            {store.subscriptionPlan} · {store.published ? 'Publiée' : 'Brouillon'} · {sub ? sub.status : 'sans abo.'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onSelectModule('stores')}
-                          className="rounded-full border border-[#E2E8F0] px-2.5 py-1 text-[10px] font-semibold text-slate-500 hover:border-[#3B66F5] hover:text-[#3B66F5] dark:border-[#334155] transition-colors shrink-0"
-                        >
-                          Gérer
-                        </button>
-                      </div>
-                    );
-                  })}
-                  {platformStores.length === 0 && (
-                    <p className="text-xs text-slate-400 text-center py-4">Aucune boutique enregistrée.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+            ) : (
+              <EmptyPanelState icon={StoreIcon} message="Aucune boutique enregistrée" />
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

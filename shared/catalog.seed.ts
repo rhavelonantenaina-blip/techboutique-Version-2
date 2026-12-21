@@ -394,7 +394,9 @@ const CATEGORY_BLUEPRINTS: CategoryBlueprint[] = [
         name: 'Ordinateurs Portables',
         slug: 'ordinateurs-portables',
         attributes: [
-          { key: 'ram', label: 'Mémoire RAM', values: ['8 Go', '16 Go', '32 Go'], filterable: true },
+          { key: 'RAM', label: 'Mémoire RAM', fieldType: 'number', unit: 'Go', values: ['8 Go', '16 Go', '32 Go', '64 Go'], filterable: true, comparable: true, storeVisible: true },
+          { key: 'STOCKAGE', label: 'Stockage', fieldType: 'number', unit: 'Go', values: ['256 Go', '512 Go', '1000 Go'], filterable: true, comparable: false, storeVisible: true },
+          { key: 'PROCESSEUR', label: 'Processeur', fieldType: 'text', values: [], filterable: false, comparable: false, storeVisible: true },
         ],
         leaves: [
           { name: 'Ultrabooks Professionnels' },
@@ -434,6 +436,9 @@ const CATEGORY_BLUEPRINTS: CategoryBlueprint[] = [
       {
         name: 'Routeurs & Wi-Fi',
         slug: 'routeurs-wifi',
+        attributes: [
+          { key: 'PORTS', label: 'Nombre de ports', fieldType: 'number', values: [], filterable: false, comparable: false, storeVisible: true },
+        ],
         leaves: [
           { name: 'Routeurs Wi-Fi 6E' },
           { name: 'Bornes Mesh Entreprise' },
@@ -452,6 +457,9 @@ const CATEGORY_BLUEPRINTS: CategoryBlueprint[] = [
       {
         name: 'Sécurité & Vidéosurveillance',
         slug: 'securite-videosurveillance',
+        attributes: [
+          { key: 'RESOLUTION', label: 'Résolution', fieldType: 'number', unit: 'MP', values: ['2 MP', '4 MP', '8 MP'], filterable: true, comparable: false, storeVisible: true },
+        ],
         leaves: [
           { name: 'Pare-feux Matériels' },
           { name: 'Caméras IP PoE' },

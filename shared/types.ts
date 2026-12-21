@@ -1704,6 +1704,10 @@ export interface ProductReview {
   title: string;
   comment: string;
   verifiedPurchase: boolean;
+  photos?: string[];
+  helpfulCount?: number;
+  helpfulVoterIds?: string[];
+  hasVotedHelpful?: boolean;
   createdAt: string;
 }
 

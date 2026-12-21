@@ -29,6 +29,7 @@ import type {
   OrderFrequency,
   PaymentMethod,
   Product,
+  ProductReview,
   SalesChannel,
   SeasonalTag,
   StaffRole,
@@ -71,6 +72,7 @@ import {
 } from '../security/security.ts';
 import { IdempotencyStore } from '../../modules/legacy/idempotency-store.ts';
 import { sendPushToUser } from '../../modules/messaging/push.service.ts';
+import { reviewPhotoStore } from '../../infrastructure/storage/review-photo.store.ts';
 
 // ============================================================================
 // Idempotence helper (TECH-PRODUCT — Idempotency-Key)
@@ -419,15 +421,46 @@ export function createApiRouter() {
     res.json({ store, productsCount: storeProducts.length, promoCount });
   });
 
+  const toPublicReview = (review: ProductReview, viewerClientId?: string): ProductReview => {
+    const voters = Array.isArray(review.helpfulVoterIds) ? review.helpfulVoterIds : [];
+    const { helpfulVoterIds: _omitVoters, ...rest } = review;
+    void _omitVoters;
+    return {
+      ...rest,
+      photos: Array.isArray(review.photos) ? review.photos.slice(0, 4) : [],
+      helpfulCount: typeof review.helpfulCount === 'number' ? review.helpfulCount : voters.length,
+      hasVotedHelpful: viewerClientId ? voters.includes(viewerClientId) : false,
+    };
+  };
+
+  router.get('/public/review-photos/:filename', (req, res) => {
+    const resolved = reviewPhotoStore.resolve(String(req.params.filename ?? ''));
+    if (!resolved) {
+      res.status(404).json({ error: 'Photo introuvable.' });
+      return;
+    }
+    res.setHeader('Content-Type', resolved.contentType);
+    res.setHeader('Content-Length', resolved.size);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(resolved.absolutePath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(500).json({ error: 'Erreur de lecture de la photo.' });
+      }
+    });
+  });
+
   router.get('/public/products/:id/community', (req, res) => {
     const product = dbStore.products.find((p) => p.id === req.params.id);
     if (!product) {
       res.status(404).json({ error: 'Produit introuvable.' });
       return;
     }
-    const reviews = dbStore.reviews.filter((r) => r.productId === product.id);
-    const questions = dbStore.questions.filter((q) => q.productId === product.id);
     const optClient = resolveOptionalClientId(req);
+    const rawReviews = dbStore.reviews.filter((r) => r.productId === product.id);
+    const reviews = rawReviews.map((r) => toPublicReview(r, optClient.clientId));
+    const questions = dbStore.questions.filter((q) => q.productId === product.id);
     const hasPurchased = optClient.customerId
       ? dbStore.orders.some(
           (o) =>
@@ -439,7 +472,7 @@ export function createApiRouter() {
         )
       : false;
     const alreadyReviewed = optClient.customerId
-      ? reviews.some((r) => r.customerId === optClient.customerId)
+      ? rawReviews.some((r) => r.customerId === optClient.customerId)
       : false;
     res.json({ reviews, questions, hasPurchased, alreadyReviewed });
   });
@@ -1331,6 +1364,15 @@ export function createApiRouter() {
     res.json({ hasPurchased, alreadyReviewed });
   });
 
+  router.post('/client/reviews/upload', clientAuthGuard, publicWriteLimiter, (req: ClientAuthenticatedRequest, res) => {
+    const saved = reviewPhotoStore.save({ dataBase64: req.body?.dataBase64 });
+    if (!saved.ok) {
+      res.status(400).json({ error: saved.error });
+      return;
+    }
+    res.status(201).json({ url: saved.url, filename: saved.filename });
+  });
+
   router.post('/client/products/:id/reviews', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     const account = req.clientAccount!;
     const product = dbStore.products.find((p) => p.id === req.params.id);
@@ -1338,12 +1380,31 @@ export function createApiRouter() {
       res.status(404).json({ error: 'Produit introuvable.' });
       return;
     }
-    const rating = Math.min(5, Math.max(1, Math.round(Number(req.body?.rating ?? 5))));
-    const title = String(req.body?.title ?? '').trim();
-    const comment = String(req.body?.comment ?? '').trim();
+    const rawRating = Number(req.body?.rating);
+    const rating = Number.isFinite(rawRating)
+      ? Math.min(5, Math.max(1, Math.round(rawRating)))
+      : 5;
+    const title = sanitizeText(req.body?.title, 120);
+    const comment = sanitizeText(req.body?.comment, 1500);
     if (!title || !comment) {
       res.status(400).json({ error: 'Titre et commentaire obligatoires.' });
       return;
+    }
+
+    const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : [];
+    if (rawPhotos.length > 4) {
+      res.status(400).json({ error: 'Maximum 4 photos par avis.' });
+      return;
+    }
+    const validatedPhotos: string[] = [];
+    for (const candidate of rawPhotos) {
+      if (!reviewPhotoStore.isValidPhotoUrl(candidate)) {
+        res.status(400).json({ error: 'Une ou plusieurs photos jointes sont invalides.' });
+        return;
+      }
+      if (!validatedPhotos.includes(candidate)) {
+        validatedPhotos.push(candidate);
+      }
     }
 
     const verifiedPurchase = dbStore.orders.some(
@@ -1362,7 +1423,7 @@ export function createApiRouter() {
       return;
     }
 
-    const review = {
+    const review: ProductReview = {
       id: `rev-${crypto.randomUUID().slice(0, 8)}`,
       productId: product.id,
       customerId: account.customerId,
@@ -1371,6 +1432,9 @@ export function createApiRouter() {
       title,
       comment,
       verifiedPurchase: true,
+      photos: validatedPhotos,
+      helpfulCount: 0,
+      helpfulVoterIds: [],
       createdAt: new Date().toISOString(),
     };
     dbStore.reviews.unshift(review);
@@ -1381,11 +1445,43 @@ export function createApiRouter() {
     product.reviewCount = productReviews.length;
     dbStore.save();
 
-    res.status(201).json({ review });
+    res.status(201).json({ review: toPublicReview(review, account.id) });
+  });
+
+  router.post('/client/products/:id/reviews/:reviewId/helpful', clientAuthGuard, publicWriteLimiter, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const review = dbStore.reviews.find(
+      (r) => r.id === req.params.reviewId && r.productId === req.params.id,
+    );
+    if (!review) {
+      res.status(404).json({ error: 'Avis introuvable.' });
+      return;
+    }
+    const voters = Array.isArray(review.helpfulVoterIds) ? [...review.helpfulVoterIds] : [];
+    const idx = voters.indexOf(account.id);
+    let hasVotedHelpful: boolean;
+    if (idx === -1) {
+      voters.push(account.id);
+      hasVotedHelpful = true;
+    } else {
+      voters.splice(idx, 1);
+      hasVotedHelpful = false;
+    }
+    review.helpfulVoterIds = voters;
+    review.helpfulCount = voters.length;
+    dbStore.save();
+    res.json({
+      reviewId: review.id,
+      helpfulCount: review.helpfulCount,
+      hasVotedHelpful,
+    });
   });
 
   router.get('/client/reviews', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
-    const reviews = dbStore.reviews.filter((r) => r.customerId === req.clientAccount!.customerId);
+    const account = req.clientAccount!;
+    const reviews = dbStore.reviews
+      .filter((r) => r.customerId === account.customerId)
+      .map((r) => toPublicReview(r, account.id));
     res.json({ reviews });
   });
 

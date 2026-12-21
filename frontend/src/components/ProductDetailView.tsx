@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -25,9 +25,13 @@ import {
 import type {
   CatalogSnapshot,
   Product,
+  ProductReview,
   ProductVariant,
+  PublicClientAccount,
   Store,
 } from '../../../shared/types.ts';
+import { apiRequest } from '../lib/api.ts';
+import { ProductReviewsSection, StarRatingRow } from './ProductReviewsSection.tsx';
 
 interface CompareProductsViewProps {
   snapshot: CatalogSnapshot;
@@ -595,7 +599,7 @@ interface ProductDetailViewProps {
   productId: string;
   favoriteProductIds: string[];
   compareProductIds: string[];
-  clientAccount: { id: string; name: string; email: string } | null;
+  clientAccount: PublicClientAccount | null;
   onToggleFavorite: (id: string) => void;
   onToggleCompare: (id: string) => void;
   onOpenCompare: () => void;
@@ -637,6 +641,46 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const isFavorite = favoriteProductIds.includes(productId);
   const isCompared = compareProductIds.includes(productId);
 
+  const validImages = (product?.images ?? []).filter((img): img is string => Boolean(img && img.trim()));
+  const mainImage = validImages[0];
+  const thumbImages = validImages.slice(1, 5);
+  const [selectedImage, setSelectedImage] = useState(mainImage);
+
+  useEffect(() => {
+    setSelectedImage(mainImage);
+  }, [mainImage]);
+
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [hasPurchased, setHasPurchased] = useState(false);
+  const [alreadyReviewed, setAlreadyReviewed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setReviewsLoading(true);
+    apiRequest<{
+      reviews: ProductReview[];
+      hasPurchased: boolean;
+      alreadyReviewed: boolean;
+    }>(`/public/products/${productId}/community`)
+      .then((res) => {
+        if (!active) return;
+        setReviews(Array.isArray(res.reviews) ? res.reviews : []);
+        setHasPurchased(Boolean(res.hasPurchased));
+        setAlreadyReviewed(Boolean(res.alreadyReviewed));
+      })
+      .catch(() => {
+        if (!active) return;
+        setReviews([]);
+      })
+      .finally(() => {
+        if (active) setReviewsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [productId, clientAccount?.id]);
+
   if (!product) {
     return (
       <div className="tb-dash-canvas min-h-[calc(100vh-65px)] px-4 py-8 sm:px-6 lg:px-8">
@@ -661,10 +705,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const store = snapshot.stores.find((s) => s.id === product.storeId);
 
-  const validImages = (product.images ?? []).filter((img): img is string => Boolean(img && img.trim()));
-  const mainImage = validImages[0];
-  const thumbImages = validImages.slice(1, 5);
-  const [selectedImage, setSelectedImage] = useState(mainImage);
+  const liveReviewCount = reviews.length > 0 ? reviews.length : (product.reviewCount ?? 0);
+  const liveRating =
+    reviews.length > 0
+      ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1))
+      : Number((product.rating ?? 0).toFixed(1));
 
   const isDigital = product.type === 'digital' || product.type === 'service';
   const isPromo = Boolean(variant?.promoPrice && variant.promoPrice < (variant?.price ?? product.price));
@@ -696,12 +741,27 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               Retour
             </button>
             <h1 className="mt-2 font-display text-2xl font-bold text-[#0A2540] leading-tight">{product.name}</h1>
-            {store && (
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 uppercase tracking-wider">
-                <StoreIcon className="h-3 w-3 shrink-0" />
-                {store.name}
-              </p>
-            )}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              {store && (
+                <p className="flex items-center gap-1.5 text-xs text-slate-500 uppercase tracking-wider">
+                  <StoreIcon className="h-3 w-3 shrink-0" />
+                  {store.name}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  document.getElementById('avis-clients')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-xs font-semibold text-[#0A2540] transition-colors hover:bg-[#FEF3C7]/60"
+              >
+                <StarRatingRow value={liveRating} sizeClass="h-3.5 w-3.5" />
+                <span className="tabular-nums">{liveRating > 0 ? liveRating.toFixed(1) : '—'}</span>
+                <span className="font-normal text-slate-500 tabular-nums">
+                  ({liveReviewCount} avis)
+                </span>
+              </button>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             {isPromo && (
@@ -899,6 +959,28 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Avis clients vérifiés avec notation par étoiles et photos */}
+        <ProductReviewsSection
+          product={product}
+          reviews={reviews}
+          loading={reviewsLoading}
+          clientAccount={clientAccount}
+          hasPurchased={hasPurchased}
+          alreadyReviewed={alreadyReviewed}
+          onReviewSubmitted={(review) => {
+            setReviews((prev) => [review, ...prev]);
+            setAlreadyReviewed(true);
+          }}
+          onHelpfulUpdated={(reviewId, helpfulCount, hasVotedHelpful) => {
+            setReviews((prev) =>
+              prev.map((r) =>
+                r.id === reviewId ? { ...r, helpfulCount, hasVotedHelpful } : r,
+              ),
+            );
+          }}
+          onOpenAccount={onOpenAccount}
+        />
       </div>
     </div>
   );

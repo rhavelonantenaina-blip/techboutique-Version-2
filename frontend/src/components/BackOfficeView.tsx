@@ -2,16 +2,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Activity,
+  ArrowRight,
   BarChart3,
   Box,
   Boxes,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   Copy,
   CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Trash2,
   Upload,
@@ -527,95 +531,283 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('');
 
+  const activeStoreNames = snapshot.stores
+    .filter((store) => staffUser.storeIds.includes(store.id))
+    .map((store) => store.name);
+  const activeStoreLabel = isSuperadmin
+    ? 'Toutes les boutiques'
+    : activeStoreNames.length === 1
+      ? activeStoreNames[0]
+      : activeStoreNames.length > 1
+        ? `${activeStoreNames.length} boutiques`
+        : 'TechBoutique';
+  const typedNavItems = navItems as NavItem[];
+  const activeModuleMeta = (() => {
+    for (const item of typedNavItems) {
+      if (item.id === activeModule) return item;
+      const child = item.children?.find((c) => c.id === activeModule);
+      if (child) return child;
+    }
+    return typedNavItems[0];
+  })();
+  const pageTitle = activeModule === 'profile' ? 'Mon profil' : (activeModuleMeta?.label ?? 'Tableau de bord');
+
+  const sidebarItems = (
+    showAllModules || moduleSearch.trim().length > 0
+      ? visibleNavItems
+      : visibleNavItems.slice(0, 10)
+  ) as NavItem[];
+
+  const renderSidebarContent = (onNavigate?: () => void) => (
+    <div className="flex h-full flex-col bg-[#0B162C] text-slate-200">
+      {/* Brand header */}
+      <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-4">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule('dashboard');
+            onNavigate?.();
+          }}
+          className="flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#3B82F6] to-[#2563EB] text-white shadow-[0_6px_16px_rgba(37,99,235,0.35)]">
+            <StoreIcon className="h-4 w-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-display text-sm font-bold tracking-tight text-white">
+              {!isSuperadmin && activeStoreNames.length === 1 ? activeStoreNames[0].split(' ')[0] : 'TechBoutique'}
+            </span>
+            <span className="block truncate text-[11px] text-slate-400">
+              {isSuperadmin ? 'Superadmin' : 'Administration'}
+            </span>
+          </span>
+        </button>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={onNavigate}
+            aria-label="Fermer le menu"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Store scope summary */}
+      <div className="px-4 pb-3">
+        <button
+          type="button"
+          onClick={() => {
+            const target = isSuperadmin
+              ? navItems.find((i) => i.id === 'stores')
+              : navItems.find((i) => i.id === 'maboutique');
+            if (target) setActiveModule(target.id as ModuleId);
+            onNavigate?.();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.08]"
+        >
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-blue-300">
+            <StoreIcon className="h-3.5 w-3.5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[10px] font-medium text-slate-400">Boutique</span>
+            <span className="block truncate text-xs font-semibold text-white">{activeStoreLabel}</span>
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        </button>
+      </div>
+
+      {/* Module search */}
+      <div className="px-4 pb-3">
+        <label className="relative block">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={moduleSearch}
+            onChange={(event) => setModuleSearch(event.target.value)}
+            placeholder="Rechercher un module"
+            aria-label="Rechercher un module du back-office"
+            className="w-full rounded-xl border border-white/10 bg-[#13223D] py-2 pl-9 pr-3 text-xs text-slate-100 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none"
+          />
+        </label>
+      </div>
+
+      {/* Vertical nav list */}
+      <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-1" aria-label="Navigation du back-office">
+        {sidebarItems.map((item) => {
+          const Icon = item.icon;
+          const isChildActive = Boolean(item.children?.some((child) => activeModule === child.id));
+          const isActive = activeModule === item.id || isChildActive;
+          return (
+            <div key={item.id} className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveModule(item.id as ModuleId);
+                  onNavigate?.();
+                }}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition-colors duration-150 ${
+                  isActive
+                    ? 'bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.35)]'
+                    : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+              {item.children && isActive && (
+                <div className="ml-5 space-y-0.5 py-1 pl-3 border-l border-white/15">
+                  {item.children.map((child) => {
+                    const CIcon = child.icon;
+                    const childActive = activeModule === child.id;
+                    return (
+                      <button
+                        key={child.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveModule(child.id as ModuleId);
+                          onNavigate?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                          childActive
+                            ? 'bg-white/12 text-white'
+                            : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
+                        }`}
+                      >
+                        <CIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{child.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {visibleNavItems.length === 0 && (
+          <p className="px-3 py-4 text-xs text-slate-400">Aucun module trouvé.</p>
+        )}
+
+        {visibleNavItems.length > 10 && moduleSearch.trim().length === 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAllModules((v) => !v)}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
+          >
+            {showAllModules ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
+            <span>{showAllModules ? 'Voir moins' : 'Voir plus'}</span>
+          </button>
+        )}
+      </nav>
+
+      {/* Footer actions */}
+      <div className="border-t border-white/10 p-3 space-y-1">
+        {onExitToStorefront && (
+          <button
+            type="button"
+            onClick={() => {
+              onExitToStorefront();
+              onNavigate?.();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+          >
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            <span>Voir la boutique</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-red-500/15 hover:text-red-300"
+        >
+          <LogOut className="h-3.5 w-3.5 shrink-0" />
+          <span>Déconnexion</span>
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="tb-bg min-h-screen flex flex-col">
-      {/* App shell */}
+    <div className="min-h-screen flex bg-[#F2F5FC] dark:bg-[#071021]">
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:flex lg:w-[252px] lg:shrink-0 lg:flex-col lg:sticky lg:top-0 lg:h-screen border-r border-slate-800/80 z-30">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile slide-over drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button
+            type="button"
+            aria-label="Fermer le menu"
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-[272px] max-w-[85vw] flex-col shadow-2xl">
+            {renderSidebarContent(() => setMobileMenuOpen(false))}
+          </aside>
+        </div>
+      )}
+
+      {/* Main app shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
-        <header className="tb-topbar">
-          <div className="flex items-center gap-2 flex-1">
-            {/* Mobile menu button */}
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-[#E4E9F4] bg-white/90 px-4 backdrop-blur-md sm:px-6 lg:px-8 dark:border-slate-800 dark:bg-[#0B162C]/90">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
-              aria-label="Menu"
+              className="lg:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E4E9F4] bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition-colors"
+              aria-label="Ouvrir le menu"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="hidden sm:block text-sm font-semibold text-slate-600 dark:text-slate-300">
-              Back-office · {staffUser.role}
-            </div>
+            <h1 className="truncate font-display text-lg font-bold tracking-tight text-[#0B162C] sm:text-xl dark:text-white">
+              {pageTitle}
+            </h1>
           </div>
-          <div className="flex items-center gap-2 lg:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => void loadBackOfficeData()}
               aria-label="Actualiser les données"
               disabled={loading}
               title={loading ? 'Actualisation en cours' : 'Actualiser les données'}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:border-[#3B66F5] hover:text-[#3B66F5] hover:shadow-[0_0_0_4px_rgba(59,101,245,0.15)] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E9F4] bg-white text-slate-600 transition-colors hover:border-[#BFDBFE] hover:text-[#2563EB] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-500"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#3B66F5]' : ''}`} />
-              </button>
-              <ContextSwitcher staffUser={staffUser} />
-              <button
-                type="button"
-                onClick={handleLogout}
-                aria-label="Déconnexion"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-500 transition-all hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            <div
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#2563EB]' : ''}`} />
+            </button>
+            <ContextSwitcher staffUser={staffUser} />
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Déconnexion"
+              title="Déconnexion"
+              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E9F4] bg-white text-slate-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModule('profile')}
               title={staffUser.name}
-              className={`flex h-9 w-9 items-center justify-center rounded-full font-display text-xs font-bold ${isSuperadmin ? 'bg-gradient-to-br from-[#6D28D9] to-[#7C3AED] text-white shadow-[0_4px_12px_rgba(109,40,217,0.35)]' : 'bg-gradient-to-br from-[#3B66F5] to-[#2563EB] text-white shadow-[0_4px_12px_rgba(59,101,245,0.35)]'}`}
+              aria-label="Ouvrir mon profil"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold transition-transform hover:scale-105 ${
+                isSuperadmin
+                  ? 'bg-[#6D28D9] text-white shadow-[0_4px_12px_rgba(109,40,217,0.3)]'
+                  : 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.3)]'
+              }`}
             >
               {staffInitials || 'BO'}
-            </div>
+            </button>
           </div>
         </header>
 
-        {/* Mobile menu dropdown */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-b border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] px-4 py-2">
-            <div className="grid grid-cols-2 gap-2">
-              {(showAllModules ? visibleNavItems : visibleNavItems.slice(0, 10)).map((item) => {
-                const Icon = item.icon;
-                const active = activeModule === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                      onClick={() => {
-                        setActiveModule(item.id as ModuleId);
-                        setMobileMenuOpen(false);
-                      }}
-                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
-                      active
-                        ? isSuperadmin
-                          ? 'bg-[#6D28D9] text-white'
-                          : 'bg-[#3B66F5] text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {item.label}
-                  </button>
-                );
-              })}
-              {visibleNavItems.length > 10 && (
-                <button type="button" onClick={() => setShowAllModules((v) => !v)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300">
-                  {showAllModules ? 'Voir moins' : `Voir plus (${visibleNavItems.length - 10})`}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Bandeau d'avertissement abonnement expiré */}
         {subscriptionExpired && (
-          <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200 shadow-sm">
+          <div className="mx-4 mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 sm:mx-6 lg:mx-8 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200 shadow-sm">
             <div className="flex items-start gap-2">
               <span className="shrink-0 mt-0.5">⚠️</span>
               <div>
@@ -630,106 +822,77 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         )}
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 pb-24">
-          <div className="mx-0 max-w-[1700px] w-full">
-            {/* Greeting & Secondary Action Toolbar */}
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h1 className="font-display text-2xl font-bold tracking-tight text-[#4C1D95] sm:text-[32px] dark:text-white">
-                    Bonjour,{' '}
-                    <span className={isSuperadmin ? 'text-[#6D28D9] dark:text-violet-400' : 'text-[#4C1D95] dark:text-violet-400'}>
-                      {staffUser.name}!
-                    </span>
-                  </h1>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    {isSuperadmin
-                      ? 'Supervision multi-boutiques · Abonnements · Audit système'
-                      : isEmployeeRole
-                        ? 'Suivi quotidien des opérations, ventes et préparation des colis'
-                        : 'Pilotage boutique, catalogue, commandes et équipe'}
-                  </p>
+        <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 pb-20">
+          <div className="mx-auto max-w-[1400px] w-full space-y-5">
+            {activeModule === 'dashboard' && (
+              <section className="relative overflow-hidden rounded-2xl border border-[#E4E9F4] bg-white px-5 py-4 sm:px-6 sm:py-5 shadow-[0_6px_24px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-[#0F1A2E]">
+                {/* Soft decorative lavender accent */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-12 -top-16 h-48 w-80 rounded-full bg-gradient-to-br from-[#EEF2FF] via-[#E0E7FF]/70 to-transparent opacity-80 blur-2xl dark:from-indigo-900/30 dark:via-blue-900/20"
+                />
+                <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#4F46E5] dark:bg-indigo-950/60 dark:text-indigo-300">
+                      <StoreIcon className="h-5 w-5 sm:h-6 sm:w-6" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="font-display text-lg font-bold tracking-tight text-[#0B162C] sm:text-xl lg:text-2xl dark:text-white truncate">
+                        Bonjour, {staffUser.name} !
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-slate-400">
+                        {isSuperadmin
+                          ? 'Supervision multi-boutiques, abonnements et audit système.'
+                          : isEmployeeRole
+                            ? 'Suivi quotidien des opérations, ventes et préparation des commandes.'
+                            : 'Bienvenue sur votre espace d\'administration.'}
+                      </p>
+                    </div>
+                  </div>
+                  {navItems.some((item) => item.id === 'stores') ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveModule('stores')}
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-colors hover:bg-[#1D4ED8]"
+                    >
+                      <StoreIcon className="h-4 w-4" />
+                      <span>Gérer les boutiques</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : navItems.some((item) => item.id === 'orders') ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveModule('orders')}
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-colors hover:bg-[#1D4ED8]"
+                    >
+                      <ShoppingCart className="h-4 w-4" />
+                      <span>Voir les commandes</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : navItems.some((item) => item.id === 'products') ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveModule('products')}
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-colors hover:bg-[#1D4ED8]"
+                    >
+                      <Package className="h-4 w-4" />
+                      <span>Voir le catalogue</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : navItems.some((item) => item.id === 'stock') ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveModule('stock')}
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-colors hover:bg-[#1D4ED8]"
+                    >
+                      <Boxes className="h-4 w-4" />
+                      <span>Voir le stock</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : null}
                 </div>
-                {navItems.some((item) => item.id === 'stores') ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModule('stores')}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full bg-[#6D28D9] px-5 py-2.5 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(109,40,217,0.28)] transition-all hover:bg-[#5B21B6]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Gérer les boutiques
-                  </button>
-                ) : navItems.some((item) => item.id === 'products') ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModule('products')}
-                    className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Catalogue &amp; Produits
-                  </button>
-                ) : navItems.some((item) => item.id === 'orders') ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModule('orders')}
-                    className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
-                  >
-                    <ShoppingCart className="h-3.5 w-3.5" />
-                    Voir les commandes
-                  </button>
-                ) : navItems.some((item) => item.id === 'stock') ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModule('stock')}
-                    className="tb-dash-pill-active inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-5 py-2.5 text-xs font-semibold"
-                  >
-                    <Boxes className="h-3.5 w-3.5" />
-                    Voir le stock
-                  </button>
-                ) : null}
-              </div>
-
-              {/* All Available Role Modules Filter Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="relative block w-full max-w-xs">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="search"
-                    value={moduleSearch}
-                    onChange={(event) => setModuleSearch(event.target.value)}
-                    placeholder="Filtrer les modules"
-                    aria-label="Filtrer les modules du back-office"
-                    className="w-full rounded-full border border-[#E9D7FF] bg-white py-2 pl-9 pr-3 text-xs text-slate-700 placeholder:text-slate-400 focus:border-[#8B5CF6] focus:outline-none dark:border-violet-800 dark:bg-slate-900 dark:text-slate-200"
-                  />
-                </label>
-                <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-                  {(showAllModules ? visibleNavItems : visibleNavItems.slice(0, 10)).map((item) => {
-                    const Icon = item.icon;
-                    const active = activeModule === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setActiveModule(item.id as ModuleId)}
-                        className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-full border px-3.5 py-1.5 transition-colors ${
-                          active
-                            ? (item as { isSuperadmin?: boolean }).isSuperadmin
-                              ? 'border-[#6D28D9] bg-[#6D28D9]/10 font-semibold text-[#6D28D9] dark:border-violet-500 dark:bg-violet-950/60 dark:text-violet-300'
-                              : 'border-[#4C1D95] bg-[#FAF5FF] font-semibold text-[#4C1D95] dark:border-violet-500 dark:bg-violet-900/60 dark:text-violet-300'
-                            : 'border-[#E9D7FF] bg-white text-slate-600 hover:border-[#C4B5FD] hover:text-[#4C1D95] dark:border-violet-800 dark:bg-slate-900 dark:text-violet-300 dark:hover:border-violet-700'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                  {visibleNavItems.length === 0 && (
-                    <span className="px-1 text-xs text-slate-500">Aucun module ne correspond à cette recherche.</span>
-                  )}
-                </div>
-              </div>
-            </div>
+              </section>
+            )}
 
             {bannerMsg && (
               <div
