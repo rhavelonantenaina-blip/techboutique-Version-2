@@ -29,6 +29,7 @@ import { buildSearchUrl, canAccessStaffPortal, parseRoute, staffPortalPath } fro
 import { getStoreTheme } from '../frontend/src/lib/storeTheme.ts';
 import { getCategoryThemeVariables, resolvePrimaryCategoryForStore } from '../frontend/src/hooks/useStoreTheme.ts';
 import { buildStoreManagerReply, getStoreManagerProfile } from '../frontend/src/components/StoreManagerChatWidget.tsx';
+import { buildSmartAssistantReply } from '../frontend/src/components/SmartAssistantWidget.tsx';
 
 test('Seed dataset includes the seven published TechBoutique stores', () => {
   assert.equal(INITIAL_STORES.length, 7);
@@ -43,6 +44,34 @@ test('Seed dataset includes the seven published TechBoutique stores', () => {
   assert.equal(INITIAL_CATEGORIES.length, 68);
   assert.equal(INITIAL_PRODUCTS.length, 140);
   assert.equal(INITIAL_VARIANTS.length, 196);
+});
+
+test('smart assistant answers prices, stores and client-account requirements', () => {
+  const snapshot = {
+    version: 'test',
+    generatedAt: '2026-12-22T00:00:00.000Z',
+    stores: INITIAL_STORES,
+    categories: INITIAL_CATEGORIES,
+    products: INITIAL_PRODUCTS,
+    variants: INITIAL_VARIANTS,
+    stock: INITIAL_STOCK,
+    settings: { hideOutOfStock: false },
+  };
+
+  const priceReply = buildSmartAssistantReply(
+    'Quel est le prix du Routeur Wi-Fi 6E AX5400 ?',
+    snapshot,
+  );
+  assert.match(priceReply, /Routeur Wi-Fi 6E AX5400/);
+  assert.match(priceReply, /Ar/);
+
+  const storeReply = buildSmartAssistantReply('Où trouver la boutique TechNova ?', snapshot);
+  assert.match(storeReply, /TechNova Informatique/);
+  assert.match(storeReply, /Antananarivo/);
+
+  const accountReply = buildSmartAssistantReply('Dois-je créer un compte client ?', snapshot);
+  assert.match(accountReply, /n’est pas obligatoire/);
+  assert.match(accountReply, /requis pour valider une commande/);
 });
 
 test('Critical sync fix: forces snapshot sync when local metadata exists but products, variants, or categories are empty', async () => {

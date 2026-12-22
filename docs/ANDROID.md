@@ -1,136 +1,98 @@
-# Build Android — TechBoutique
+# Application Android native — TechBoutique
 
-Application React/Vite empaquetée en app native Android via **Capacitor**.
-L'app charge le frontend buildé (`frontend/dist`) et appelle le backend NestJS
-via `VITE_API_BASE_URL` (HTTPS en production).
+L’application mobile Android est écrite nativement en Java dans `android/`.
+Elle ne charge pas le frontend React/Vite et ne dépend pas de Capacitor.
+
+Le backend reste le serveur Node.js/NestJS partagé avec le web. La base de
+données est également commune : Android appelle les mêmes endpoints
+`/api/v1` et lit le même état de catalogue que l’application web.
+
+## Architecture
+
+- `android/app/src/main/java/mg/techboutique/app/MainActivity.java` :
+  interface native Android.
+- `ApiClient.java` : client HTTP natif vers le serveur Node.js.
+- `ApiConfig.java` : URL API configurable au build.
+- `CatalogSnapshotParser.java` : lecture du snapshot public partagé.
+- `backend/src/main.ts` : serveur Node/NestJS partagé web + mobile.
+- `DATABASE_URL` ou `DB_PATH` : base durable commune au serveur.
+
+L’application mobile ne possède pas de base locale de production. Elle
+synchronise le catalogue public depuis `/api/v1/public/snapshot`.
 
 ## Prérequis
 
 - Node.js 20+
-- Android Studio (SDK 34+, JDK 17)
-- `npm install` (déjà fait à la racine)
+- Android Studio ou SDK Android 34+
+- JDK 17
+- Une URL HTTPS vers le backend Node.js
 
-## 1. Configurer l'URL du backend
+## Configurer l’API
 
-Copier `.env.mobile.example` vers `.env.mobile` et renseigner l'URL HTTPS du
-backend NestJS déployé (doit être autorisée dans le CORS `APP_URL` du serveur) :
+La valeur par défaut est le backend de production. Pour une autre instance,
+définir `VITE_API_BASE_URL` au moment du build :
 
 ```bash
-cp .env.mobile.example .env.mobile
-# Laisser l’URL Vercel, ou la remplacer par votre domaine Vercel de production.
+VITE_API_BASE_URL="https://api.example.com" npm run android:sync
 ```
 
-## 2. Générer le projet Android (une fois)
+Cette URL doit être un origin HTTPS, sans `/api/v1`.
+
+## Construire l’application native
 
 ```bash
-npx cap add android
-```
-
-Le dossier `android/` fait partie du projet et doit être versionné. Les sorties de build,
-le keystore et `keystore.properties` restent exclus du dépôt.
-
-## 3. Build + synchronisation
-
-```bash
-# Build web avec l'URL mobile, puis copie dans le projet Android
+# APK debug
 npm run android:sync
+
+# APK release signé
+npm run android:build
+
+# Android App Bundle release
+npm run android:bundle
 ```
 
-## Synchroniser web et Android
+Les sorties sont générées dans :
 
-Les deux applications utilisent le même frontend React, les mêmes types partagés
-et la même API. À chaque mise à jour, lancez la commande unique ci-dessous avec
-l’URL HTTPS de l’API de production :
+- `android/app/build/outputs/apk/debug/app-debug.apk`
+- `android/app/build/outputs/apk/release/app-release.apk`
+- `android/app/build/outputs/bundle/release/app-release.aab`
 
-```bash
-VITE_API_BASE_URL="https://tchboutique-version-2-9rci.vercel.app" npm run sync:clients
-```
+## Installer sur un appareil
 
-Elle reconstruit le web puis copie la même version fonctionnelle dans Android.
-L’API autorise explicitement l’origine sécurisée Capacitor (`https://localhost`),
-sans ouvrir le CORS à tous les domaines.
-
-## 4. Ouvrir dans Android Studio
+Avec un appareil connecté ou un émulateur démarré :
 
 ```bash
 npm run android:open
 ```
 
-## 5. Signature release (AAB pour Play Store)
+Cette commande installe la version debug via Gradle/ADB.
 
-### Créer un keystore (une seule fois, à conserver hors du repo)
+## Synchroniser web et mobile
 
 ```bash
-keytool -genkey -v -keystore techboutique-release.keystore \
-  -alias techboutique -keyalg RSA -keysize 2048 -validity 10000
+VITE_API_BASE_URL="https://api.example.com" npm run sync:clients
 ```
 
-### Configurer Gradle
+Cette commande construit le web, puis construit l’application Android native
+avec la même URL API. Les clients restent indépendants dans leur code, mais
+partagent les endpoints, les règles serveur et la base de données.
 
-Créer `android/keystore.properties` (ne pas committer) :
+## Signature release
+
+Créer `android/keystore.properties` sans le committer :
 
 ```properties
-storeFile=../techboutique-release.keystore
-storePassword=********
-keyAlias=techboutique
-keyPassword=********
+storeFile=/chemin/absolu/techboutique.keystore
+storePassword=...
+keyAlias=...
+keyPassword=...
 ```
 
-Puis dans `android/app/build.gradle`, ajouter avant `android {` :
+Le build release refuse volontairement une signature debug.
 
-```gradle
-def keystorePropertiesFile = rootProject.file("keystore.properties")
-def keystoreProperties = new Properties()
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
-```
+## Sécurité réseau
 
-Et dans `android { ... }` :
-
-```gradle
-    signingConfigs {
-        release {
-            if (keystorePropertiesFile.exists()) {
-                storeFile file(keystoreProperties['storeFile'])
-                storePassword keystoreProperties['storePassword']
-                keyAlias keystoreProperties['keyAlias']
-                keyPassword keystoreProperties['keyPassword']
-            }
-        }
-    }
-    buildTypes {
-        release {
-            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
-            minifyEnabled true
-            shrinkResources true
-        }
-    }
-```
-
-### Produire les artefacts
-
-```bash
-# APK signé (distribution directe / tests)
-npm run android:build
-# → android/app/build/outputs/apk/release/app-release.apk
-
-# Android App Bundle (AAB) pour Google Play
-npm run android:bundle
-# → android/app/build/outputs/bundle/release/app-release.aab
-```
-
-## 6. Google Play
-
-1. Créer la fiche Play Console (icône 512×512, feature graphic 1024×500, captures).
-2. Uploader `app-release.aab`.
-3. Configurer `versionCode` / `versionName` dans `android/app/build.gradle`.
-4. Politique de confidentialité + Data Safety (l'app collecte : commandes, livraison, téléphone).
-
-## Notes
-
-- Les keystores et `keystore.properties` ne doivent **jamais** être commités. Une release
-  échoue volontairement si ces éléments sont absents : un APK release signé avec la clé debug
-  ne doit jamais être distribué.
-- Le mode hors-ligne POS côté app mobile (file d'attente + sync) reste à intégrer
-  dans le frontend (PWA/IndexedDB) — le backend POS est déjà prêt.
+- HTTPS uniquement (`android:usesCleartextTraffic="false"`).
+- Aucun serveur Node.js embarqué dans l’APK.
+- Aucun accès direct à SQLite/PostgreSQL depuis Android.
+- Toutes les lectures et écritures passent par le backend partagé.

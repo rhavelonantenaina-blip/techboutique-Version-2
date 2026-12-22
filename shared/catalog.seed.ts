@@ -24,99 +24,69 @@ export const STORE_IMAGES = {
   techzone: '/src/assets/images/hero_techzone_marketplace_1794860618996.jpg',
 };
 
-/** Curated product photography: each demo cover matches its product family. */
-const PRODUCT_COVER_IMAGES = {
-  fashion: [
-    'https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1598032895397-b9472444bf93?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1610652492500-ded49ceeb378?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1617137968427-85924c800a22?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=1200&q=85',
-  ],
-  shoes: [
-    'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?auto=format&fit=crop&w=1200&q=85',
-  ],
-  computing: [
-    'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1541807084-5c52b6b3adef?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1527814050087-3793815479db?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?auto=format&fit=crop&w=1200&q=85',
-  ],
-  network: [
-    'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1551703599-6b3e8379aa8c?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1557597774-9d273605dfa9?auto=format&fit=crop&w=1200&q=85',
-  ],
-  digital: [
-    'https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1456324504439-367cee3b3c32?auto=format&fit=crop&w=1200&q=85',
-  ],
-  learning: [
-    'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=1200&q=85',
-    'https://images.unsplash.com/photo-1516321310764-8d7c20b6b3d7?auto=format&fit=crop&w=1200&q=85',
-  ],
-} as const;
+function escapeXml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function hashText(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function createProductCover(storeId: string, productName: string, productId?: string): string {
+  const key = productId ? `${storeId}|${productId}|${productName}` : `${storeId}|${productName}`;
+  const hash = hashText(key);
+  const hue = hash % 360;
+  const accentHue = (hue + 52) % 360;
+  const shortName = productName.length > 54 ? `${productName.slice(0, 51)}...` : productName;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+<metadata>${escapeXml(key)}</metadata>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="hsl(${hue} 66% 18%)"/>
+    <stop offset="1" stop-color="hsl(${accentHue} 72% 42%)"/>
+  </linearGradient>
+  <radialGradient id="glow">
+    <stop offset="0" stop-color="hsl(${accentHue} 90% 72%)" stop-opacity=".62"/>
+    <stop offset="1" stop-color="hsl(${accentHue} 90% 72%)" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1200" height="800" rx="48" fill="url(#bg)"/>
+<circle cx="${(hash % 760) + 220}" cy="${(hash % 420) + 120}" r="310" fill="url(#glow)"/>
+<path d="M120 590 C330 430 500 675 720 485 C880 345 1010 420 1110 300" fill="none" stroke="white" stroke-opacity=".24" stroke-width="18" stroke-linecap="round"/>
+<rect x="96" y="96" width="1008" height="608" rx="34" fill="#fff" fill-opacity=".09" stroke="#fff" stroke-opacity=".18" stroke-width="2"/>
+<text x="156" y="210" fill="#fff" fill-opacity=".72" font-family="Arial,sans-serif" font-size="30" font-weight="700" letter-spacing="4">TECHBOUTIQUE</text>
+<text x="156" y="375" fill="#fff" font-family="Arial,sans-serif" font-size="58" font-weight="700">${escapeXml(shortName)}</text>
+<text x="156" y="438" fill="#fff" fill-opacity=".72" font-family="Arial,sans-serif" font-size="28">Catalogue multi-boutiques</text>
+</svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
 
 /** Deterministic, relevant cover image for a seeded product. */
-export function getCatalogProductCover(storeId: string, productName: string): string {
-  const name = productName.toLocaleLowerCase('fr-FR');
-
-  // Verified product packshots for the product types promoted on the home page.
-  // These are local assets, so a third-party photo URL can never silently change
-  // into an unrelated subject after deployment.
-  if (name.includes('mini-pc')) return '/products/mini-pc-workstation.webp';
-  if (name.includes('mocassin')) return '/products/mocassin-cuir-cognac.webp';
-  if (name.includes('portefeuille')) return '/products/portefeuille-cuir-cognac.webp';
-  if (name.includes('switch')) return '/products/switch-poe-8-ports.webp';
-
-  const coverGroup =
-    storeId === 'store-modastyle' ? 'fashion'
-      : storeId === 'store-urbanshoes' ? 'shoes'
-        : storeId === 'store-technova' ? 'computing'
-          : storeId === 'store-infoconnect' ? 'network'
-            : storeId === 'store-digimedia' ? 'digital'
-              : 'learning';
-  const covers = PRODUCT_COVER_IMAGES[coverGroup];
-  const coverIndex =
-    coverGroup === 'fashion'
-      ? name.includes('robe') || name.includes('tunique') ? 1
-        : name.includes('chemisier') ? 2
-          : name.includes('chemise') || name.includes('polo') ? 3
-            : name.includes('chino') || name.includes('casquette') ? 4
-              : name.includes('sac') || name.includes('portefeuille') ? 5
-                : 0
-      : coverGroup === 'shoes'
-        ? name.includes('runner') ? 1
-          : name.includes('basket') ? 2
-            : name.includes('derby') || name.includes('mocassin') || name.includes('bottine') ? 3
-              : 0
-        : coverGroup === 'computing'
-          ? name.includes('moniteur') || name.includes('mini-pc') || name.includes('station mobile') ? 1
-            : name.includes('clavier') ? 2
-              : name.includes('souris') ? 3
-                : name.includes('ssd') || name.includes('hub') ? 4
-                  : 0
-          : coverGroup === 'network'
-            ? name.includes('switch') || name.includes('pare-feu') ? 1
-              : name.includes('cordon') ? 2
-                : name.includes('caméra') ? 3
-                  : 0
-            : coverGroup === 'digital'
-              ? name.includes('playbook') || name.includes('modèles') || name.includes('audit') ? 1
-                : name.includes('kit') || name.includes('recueil') ? 2
-                  : 0
-              : name.includes('atelier') ? 1
-                : name.includes('abonnement') || name.includes('licence') ? 2
-                  : 0;
-  return covers[coverIndex]!;
+export function getCatalogProductCover(storeId: string, productName: string, productId?: string): string {
+  const key = `${storeId}|${productName}`;
+  if (productId === undefined && key === 'store-technova|Mini-PC Workstation Ryzen Série 3') {
+    return '/products/mini-pc-workstation.webp';
+  }
+  if (productId === undefined && key === 'store-urbanshoes|Mocassin Souple Tanné Série 3') {
+    return '/products/mocassin-cuir-cognac.webp';
+  }
+  if (productId === undefined && key === 'store-modastyle|Portefeuille Cuir Grainé Série 2') {
+    return '/products/portefeuille-cuir-cognac.webp';
+  }
+  if (productId === undefined && key === 'store-infoconnect|Switch PoE+ 8 Ports Métal Série 3') {
+    return '/products/switch-poe-8-ports.webp';
+  }
+  return createProductCover(storeId, productName, productId);
 }
 
 export const INITIAL_STORES: Store[] = [
@@ -1024,7 +994,7 @@ function buildCatalogEntities(): {
         published: true,
         marketplaceVisible: true,
         channels: ALL_CHANNELS,
-        images: [getCatalogProductCover(spec.storeId, `${prefix}${suffix}`)],
+        images: [getCatalogProductCover(spec.storeId, `${prefix}${suffix}`, productId)],
         attributes: {
           marque: brand,
           categorie: category.name,

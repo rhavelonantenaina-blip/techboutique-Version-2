@@ -173,6 +173,24 @@ export function createApiRouter() {
     (userId, sessionId) => dbStore.resolveStaffSessionDurably(userId, sessionId),
   );
   const clientAuthGuard = createClientAuthGuard((id, sid) => dbStore.resolveClientSession(id, sid));
+  const optionalStaffAuthGuard: express.RequestHandler = (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    const cookies = parseCookies(req.headers.cookie);
+    if (!authHeader?.startsWith('Bearer ') && !cookies.tb_session) {
+      next();
+      return;
+    }
+    void staffAuthGuard(req as AuthenticatedRequest, res, next);
+  };
+  const optionalClientAuthGuard: express.RequestHandler = (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    const cookies = parseCookies(req.headers.cookie);
+    if (!authHeader?.startsWith('Bearer ') && !cookies.tb_client_session) {
+      next();
+      return;
+    }
+    void clientAuthGuard(req as ClientAuthenticatedRequest, res, next);
+  };
   const trackingGuard = (req: Parameters<typeof clientAuthGuard>[0], res: Parameters<typeof clientAuthGuard>[1], next: Parameters<typeof clientAuthGuard>[2]) => {
     if (process.env.TB_PROTECT_TRACKING === 'false') return next();
     return clientAuthGuard(req, res, next);
@@ -1137,8 +1155,12 @@ export function createApiRouter() {
     res.json({ ok: true });
   });
 
-  router.get('/client/auth/me', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
-    const account = req.clientAccount!;
+  router.get('/client/auth/me', optionalClientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount;
+    if (!account) {
+      res.json({ account: null, customer: null });
+      return;
+    }
     const customer = dbStore.customers.find((c) => c.id === account.customerId);
     res.json({ account, customer: customer ? sanitizeCustomer(customer) : null });
   });
@@ -1924,8 +1946,8 @@ export function createApiRouter() {
     res.json({ ok: true });
   });
 
-  router.get('/auth/me', staffAuthGuard, (req: AuthenticatedRequest, res) => {
-    res.json({ user: req.staffUser });
+  router.get('/auth/me', optionalStaffAuthGuard, (req: AuthenticatedRequest, res) => {
+    res.json({ user: req.staffUser ?? null });
   });
 
   // M00 — Récupération de mot de passe (réponse neutre, anti-énumération)

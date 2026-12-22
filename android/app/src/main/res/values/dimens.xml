@@ -1,0 +1,27 @@
+<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<resources>
+    <!-- Button Dimensions -->
+    <dimen name="button_padding">12dp</dimen>
+    <dimen name="button_min_height">56dp</dimen>
+    <dimen name="button_elevation">4dp</dimen>
+
+    <!-- Card Dimensions -->
+    <dimen name="card_corner_radius">8dp</dimen>
+    <dimen name="card_elevation">8dp</dimen>
+
+    <!-- Text Dimensions -->
+    <dimen name="text_headline1">34sp</dimen>
+    <dimen name="text_headline2">28sp</dimen>
+    <dimen name="text_title3">22sp</dimen>
+    <dimen name="text_body1">16sp</dimen>
+    <dimen name="text_caption">12sp</dimen>
+
+    <!-- Chip Dimensions -->
+    <dimen name="chip_padding">8dp</dimen>
+    <dimen name="chip_min_height">36dp</dimen>
+
+    <!-- Icon Dimensions -->
+    <dimen name="icon_large">32dp</dimen>
+    <dimen name="icon_medium">24dp</dimen>
+    <dimen name="icon_small">16dp</dimen>
+</resources>

@@ -28,6 +28,7 @@ import { MarketplaceView } from './components/MarketplaceView.tsx';
 import { NavbarLiveSearch } from './components/NavbarLiveSearch.tsx';
 import { NavbarNotifications } from './components/NavbarNotifications.tsx';
 import { ProductDetailView } from './components/ProductDetailView.tsx';
+import { SmartAssistantWidget } from './components/SmartAssistantWidget.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import { apiRequest } from './lib/api.ts';
 import { useGmpQuotaExceeded } from './lib/googleMaps.ts';
@@ -206,16 +207,16 @@ export default function App() {
     void (async () => {
       await Promise.allSettled([
         refreshSnapshot(false),
-        apiRequest<{ user: PublicStaffUser }>('/auth/me')
+        apiRequest<{ user: PublicStaffUser | null }>('/auth/me')
           .then((res) => { if (!cancelled) setStaffUser(res.user); })
           .catch(() => { if (!cancelled) setStaffUser(null); }),
-        apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me')
+        apiRequest<{ account: PublicClientAccount | null; customer: Customer | null }>('/client/auth/me')
           .then((res) => {
             if (!cancelled) {
               setClientAccount(res.account);
               setClientCustomer(res.customer);
-              setFavoriteProductIds(res.account.favoriteProductIds);
-              setFavoriteStoreIds(res.account.favoriteStoreIds);
+              setFavoriteProductIds(res.account?.favoriteProductIds ?? []);
+              setFavoriteStoreIds(res.account?.favoriteStoreIds ?? []);
             }
           })
           .catch(() => undefined),
@@ -495,6 +496,30 @@ export default function App() {
         <Download className="h-3.5 w-3.5" />
         Télécharger l'APK
       </a>
+      {/* APK Download Section */}
+      <div className="fixed bottom-14 right-4 z-40 max-w-xs space-y-2">
+        {/* QR Code placeholder */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800/60 text-center">
+          <Download className="h-8 w-8 mx-auto mb-2 text-slate-400 dark:text-slate-500" />
+          <p className="text-[10px] font-semibold text-[#0A2540] dark:text-slate-100">TechBoutique APK</p>
+          <p className="text-[10px] text-slate-500 dark:text-slate-400">Marketplace Multi-boutiques</p>
+        </div>
+        
+        {/* Download Link */}
+        <a
+          href="/downloads/techboutique.apk"
+          download="techboutique.apk"
+          className="w-full rounded-xl bg-[#0A2540] px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-[#2563EB] transition-colors cursor-pointer"
+          onMouseDown={() => window.alert('L\'APK Android TechBoutique est téléchargé (100 MB). Ouvrez le fichier dans le gestionnaire de fichiers de votre téléphone et cliquez sur "Installer". Autorisez les sources inconnues si demandé.')}
+        >
+          <Download className="h-4 w-4 mr-2" />Télécharger l'APK (100 MB)
+        </a>
+        
+        {/* Installation Instructions */}
+        <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-medium">Installation :</span> 1. Cliquez sur "Télécharger l'APK" 2. Ouvrez le fichier dans le gestionnaire de fichiers 3. Cliquez sur "Installer" 4. Autorisez les sources inconnues si demandé
+        </div>
+      </div>
       {/* Slim Top Utility & Announcement Strip */}
       {!isStaffConsole && (
       <div className="border-b border-white/10 bg-[#061A2C] text-[11px] text-slate-300 dark:border-slate-800 dark:bg-slate-950">
@@ -1126,6 +1151,10 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
+
+      {snapshot && !isStaffConsole && (
+        <SmartAssistantWidget snapshot={snapshot} onNavigate={navigate} />
       )}
 
       {compareLimitNotice && (

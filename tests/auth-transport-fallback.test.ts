@@ -41,3 +41,22 @@ test('an invalid persisted bearer token does not override a valid staff cookie s
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+test('session status endpoints return an empty session for anonymous visitors', async () => {
+  const server = http.createServer(createApiApp());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}/api/v1`;
+
+  try {
+    const staffResponse = await fetch(`${baseUrl}/auth/me`);
+    assert.equal(staffResponse.status, 200);
+    assert.deepEqual(await staffResponse.json(), { user: null });
+
+    const clientResponse = await fetch(`${baseUrl}/client/auth/me`);
+    assert.equal(clientResponse.status, 200);
+    assert.deepEqual(await clientResponse.json(), { account: null, customer: null });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});

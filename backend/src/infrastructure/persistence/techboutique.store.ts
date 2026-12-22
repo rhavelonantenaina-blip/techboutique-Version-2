@@ -537,6 +537,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
       'photo-1556909114-f6e7ad7d3136',
       'photo-1596462502278-27bfdc403348',
       'photo-1517649763962-0c623066013b',
+      'photo-1516321310764-8d7c20b6b3d7',
     ];
     let changed = false;
     for (const p of this.products) {
@@ -545,9 +546,10 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
         !currentCover ||
         currentCover.includes('picsum.photos/') ||
         currentCover.startsWith('/src/assets/images/') ||
+        currentCover.includes(encodeURIComponent(`>${p.id}|`)) ||
         legacyCategoryFallbacks.some((imageId) => currentCover.includes(imageId));
       if (!isDemoPlaceholder) continue;
-      p.images = [getCatalogProductCover(p.storeId, p.name)];
+      p.images = [getCatalogProductCover(p.storeId, p.name, p.id)];
       changed = true;
     }
     if (changed) {
@@ -561,7 +563,7 @@ this.promoCampaigns = loaded.promoCampaigns ?? [];
   // M10 — Regenerate relevant demo covers, one per product family.
   regenerateCatalogImages(): number {
     for (const p of this.products) {
-      p.images = [getCatalogProductCover(p.storeId, p.name)];
+      p.images = [getCatalogProductCover(p.storeId, p.name, p.id)];
     }
     this.bumpVersion();
     this.save();
@@ -2794,13 +2796,25 @@ this.posSessions = loaded.posSessions;
 
     const pubOfferIds = new Set(publishedProducts.map((p) => p.id));
     const publicOffers = this.offers.filter((o) => pubOfferIds.has(o.productId) && activeStoreIds.has(o.storeId));
+    const publicProducts = clone(publishedProducts).map((product) => {
+      const validImages = product.images?.filter((image) => image.trim()) ?? [];
+      if (validImages.length) {
+        return validImages.length === product.images?.length
+          ? product
+          : { ...product, images: validImages };
+      }
+      return {
+        ...product,
+        images: [getCatalogProductCover(product.storeId, product.name, product.id)],
+      };
+    });
 
     return {
       version: this.catalogVersion,
       generatedAt: new Date().toISOString(),
       stores: clone(activeStores),
       categories: clone(activeCategories),
-      products: clone(publishedProducts),
+      products: publicProducts,
       variants: clone(activeVariants),
       stock: clone(publicStock),
       offers: clone(publicOffers),
@@ -4154,6 +4168,7 @@ this.posSessions = loaded.posSessions;
     }
 
     const now = new Date().toISOString();
+    const providedImages = p.images?.filter((image) => image.trim()) ?? [];
     // Generate a non-colliding barcode when none is supplied.
     let generatedBarcode = barcode;
     if (!generatedBarcode) {
@@ -4164,8 +4179,9 @@ this.posSessions = loaded.posSessions;
     // Derived state: published is true only for an active (non-draft, non-archived) product.
     const derivedPublished = initialStatus === 'active';
 
+    const productId = `prod-${crypto.randomUUID().slice(0, 8)}`;
     const product: Product = {
-      id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+      id: productId,
       storeId: store.id,
       categoryId: category.id,
       reference,
@@ -4181,7 +4197,9 @@ this.posSessions = loaded.posSessions;
       published: derivedPublished,
       marketplaceVisible: Boolean(p.marketplaceVisible ?? true),
       channels: p.channels?.length ? p.channels : ['pos', 'web', 'mobile', 'marketplace'],
-      images: p.images?.length ? p.images : [store.image],
+      images: providedImages.length
+        ? providedImages
+        : [getCatalogProductCover(store.id, p.name.trim(), productId)],
       attributes: p.attributes ?? {},
       isNew: true,
       rating: 4.8,

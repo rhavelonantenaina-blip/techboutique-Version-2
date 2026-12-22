@@ -60,3 +60,23 @@ test('staff logout clears cookies after successful revocation', async () => {
   assert.deepEqual(clearedCookies, ['tb_session', 'tb_csrf']);
   assert.equal(statusCode, 200);
 });
+
+test('staff session status returns an empty session for anonymous visitors', async () => {
+  const service = {
+    resolveAuthenticatedStaff: async () => {
+      throw new Error('should not resolve a missing token');
+    },
+  } as unknown as AuthService;
+  const controller = new AuthController(service);
+  let responseBody: unknown;
+  const response = {
+    json(body: unknown) {
+      responseBody = body;
+      return this;
+    },
+  } as unknown as Response;
+
+  await controller.getMe({ headers: {} } as unknown as Request, response);
+
+  assert.deepEqual(responseBody, { user: null });
+});

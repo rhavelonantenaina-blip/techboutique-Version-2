@@ -47,7 +47,12 @@ export class AuthController {
 
   @Get('me')
   async getMe(@Req() request: Request, @Res() response: Response): Promise<void> {
-    const user = await this.authService.resolveAuthenticatedStaff(this.readToken(request));
+    const token = this.readToken(request);
+    if (!token) {
+      response.json({ user: null });
+      return;
+    }
+    const user = await this.authService.resolveAuthenticatedStaff(token);
     if (!user) {
       response.status(401).json({ error: 'Session invalide ou expirée.' });
       return;

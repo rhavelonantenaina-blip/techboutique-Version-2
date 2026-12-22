@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getCatalogProductCover, INITIAL_PRODUCTS } from '../shared/catalog.seed.ts';
+import { getCatalogProductCover, INITIAL_PRODUCTS, STORE_IMAGES } from '../shared/catalog.seed.ts';
 import type { PublicStaffUser } from '../shared/types.ts';
 import { TechBoutiqueStore } from '../backend/src/infrastructure/persistence/techboutique.store.ts';
 
@@ -25,11 +25,15 @@ function baseProductInput(store: TechBoutiqueStore, overrides: Record<string, un
 
 test('catalogue covers are product photography, never random placeholders', () => {
   assert.equal(INITIAL_PRODUCTS.length, 140);
+  const covers = new Set<string>();
   for (const product of INITIAL_PRODUCTS) {
     const cover = product.images[0] ?? '';
-    assert.match(cover, /^(https:\/\/images\.unsplash\.com\/|\/products\/)/, product.name);
+    assert.match(cover, /^(data:image\/svg\+xml|\/products\/)/, product.name);
     assert.equal(cover.includes('picsum.photos'), false, product.name);
+    assert.equal(covers.has(cover), false, `Couverture répétée pour ${product.name}`);
+    covers.add(cover);
   }
+  assert.equal(covers.size, INITIAL_PRODUCTS.length);
 });
 
 test('home-page product cards use their verified product packshots', () => {
@@ -37,6 +41,38 @@ test('home-page product cards use their verified product packshots', () => {
   assert.equal(getCatalogProductCover('store-urbanshoes', 'Mocassin Souple Tanné Série 3'), '/products/mocassin-cuir-cognac.webp');
   assert.equal(getCatalogProductCover('store-modastyle', 'Portefeuille Cuir Grainé Série 2'), '/products/portefeuille-cuir-cognac.webp');
   assert.equal(getCatalogProductCover('store-infoconnect', 'Switch PoE+ 8 Ports Métal Série 3'), '/products/switch-poe-8-ports.webp');
+  const learningCover = getCatalogProductCover('store-medialearn', 'Abonnement Campus Apprenant 12 Mois');
+  assert.match(learningCover, /^data:image\/svg\+xml/);
+  assert.notEqual(learningCover, STORE_IMAGES.medialearn);
+});
+
+test('products without a cover receive a generated cover', () => {
+  const store = new TechBoutiqueStore(':memory:');
+  const actor = superadmin(store);
+  const category = store.categories.find((c) => c.status === 'active')!;
+  const targetStore = store.stores.find((s) => s.id === 'store-modastyle')!;
+
+  const created = store.createProduct(actor, {
+    product: baseProductInput(store, {
+      storeId: targetStore.id,
+      categoryId: category.id,
+      name: 'Produit sans couverture',
+      sku: 'NO-COVER-SKU',
+      reference: 'NO-COVER-REF',
+      images: [''],
+      status: 'active',
+      published: true,
+    }),
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.match(created.product.images[0] ?? '', /^data:image\/svg\+xml/);
+
+  const existing = store.products.find((p) => p.id === created.product.id)!;
+  existing.images = [];
+  const snapshot = store.getPublicSnapshot();
+  const publicProduct = snapshot.products.find((p) => p.id === existing.id);
+  assert.match(publicProduct?.images[0] ?? '', /^data:image\/svg\+xml/);
 });
 
 test('catalogue cover repair replaces only known demo placeholders', () => {
@@ -46,12 +82,30 @@ test('catalogue cover repair replaces only known demo placeholders', () => {
   store.products[0]!.images = [uploadedCover];
   store.products[1]!.images = ['https://picsum.photos/seed/incorrect/600/400'];
   store.products[2]!.images = ['https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=70'];
+  const blockedLearningProduct = store.products.find(
+    (p) => p.storeId === 'store-medialearn' && p.name.includes('Abonnement'),
+  )!;
+  blockedLearningProduct.images = [
+    'https://images.unsplash.com/photo-1516321310764-8d7c20b6b3d7?auto=format&fit=crop&w=1200&q=85',
+  ];
+  const legacyGeneratedProduct = store.products.find((p) => p.storeId === 'store-medialearn')!;
+  legacyGeneratedProduct.images = [
+    `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`<text>${legacyGeneratedProduct.id}|${legacyGeneratedProduct.name}</text>`)}`,
+  ];
 
   store.ensureCatalogImages();
 
   assert.equal(store.products[0]!.images[0], uploadedCover);
-  assert.match(store.products[1]!.images[0] ?? '', /^https:\/\/images\.unsplash\.com\//);
+  assert.match(store.products[1]!.images[0] ?? '', /^data:image\/svg\+xml/);
   assert.notEqual(store.products[2]!.images[0], 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=70');
+  assert.equal(
+    blockedLearningProduct.images[0],
+    getCatalogProductCover(blockedLearningProduct.storeId, blockedLearningProduct.name, blockedLearningProduct.id),
+  );
+  assert.equal(
+    legacyGeneratedProduct.images[0],
+    getCatalogProductCover(legacyGeneratedProduct.storeId, legacyGeneratedProduct.name, legacyGeneratedProduct.id),
+  );
   assert.notEqual(store.catalogVersion, versionBeforeRepair);
 });
 

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#2563EB</color>
+    <color name="colorPrimaryDark">#1E40A0</color>
+    <color name="colorAccent">#F472B6</color>
+    <color name="navy">#0F172A</color>
+    <color name="blue">#2563EB</color>
+    <color name="yellow">#FACC15</color>
+    <color name="pageBackground">#F8FAFC</color>
+    <color name="textPrimary">#1E293B</color>
+    <color name="textSecondary">#64748B</color>
+    <color name="border">#CBD5E1</color>
+    <color name="white">#FFFFFF</color>
+    <color name="softBlue">#E0F2FE</color>
+    <color name="softYellow">#FEF3C7</color>
+    <color name="warmGray">#F1F5F9</color>
+</resources>
