@@ -489,7 +489,18 @@ export interface AttributeDefinition {
   values: string[];
   filterable: boolean;
   // Rich attribute metadata (recommendation: richer dynamic attributes).
-  fieldType?: 'text' | 'number' | 'select' | 'multiselect' | 'boolean' | 'date';
+  fieldType?:
+    | 'text'
+    | 'textarea'
+    | 'number'
+    | 'select'
+    | 'multiselect'
+    | 'boolean'
+    | 'color'
+    | 'date'
+    | 'url'
+    | 'file'
+    | 'image';
   unit?: string;
   required?: boolean;
   order?: number;
@@ -500,6 +511,12 @@ export interface AttributeDefinition {
   groupId?: string;
   // Comparable flag (TECH-ATTRIBUTE §5).
   comparable?: boolean;
+  // Activation state (TECH-ATTRIBUTE §34). Defaults to true when omitted.
+  active?: boolean;
+  // Optional helper metadata displayed to admins and sellers.
+  description?: string;
+  placeholder?: string;
+  defaultValue?: string;
 }
 
 export interface Store {
@@ -1708,6 +1725,8 @@ export interface ProductReview {
   helpfulCount?: number;
   helpfulVoterIds?: string[];
   hasVotedHelpful?: boolean;
+  isOwner?: boolean;
+  updatedAt?: string;
   createdAt: string;
 }
 
@@ -1932,8 +1951,12 @@ export interface B2BRfqRequest {
   desiredLeadTimeDays: number;
   deliveryLocation: string;
   frequency: OrderFrequency;
+  nif?: string;
+  stat?: string;
+  billingAddress?: string;
+  paymentTermsPreference?: string;
   attachmentName?: string;
-  status: 'open' | 'quoted' | 'negotiating' | 'converted';
+  status: 'open' | 'quoted' | 'negotiating' | 'converted' | 'cancelled';
   offers: B2BQuoteOffer[];
   messages: B2BMessage[];
   convertedOrderId?: string;

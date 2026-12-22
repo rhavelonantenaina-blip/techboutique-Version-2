@@ -705,11 +705,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const store = snapshot.stores.find((s) => s.id === product.storeId);
 
-  const liveReviewCount = reviews.length > 0 ? reviews.length : (product.reviewCount ?? 0);
+  const liveReviewCount = reviewsLoading ? (product.reviewCount ?? 0) : reviews.length;
   const liveRating =
     reviews.length > 0
       ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1))
-      : Number((product.rating ?? 0).toFixed(1));
+      : reviewsLoading
+        ? Number((product.rating ?? 0).toFixed(1))
+        : 0;
 
   const isDigital = product.type === 'digital' || product.type === 'service';
   const isPromo = Boolean(variant?.promoPrice && variant.promoPrice < (variant?.price ?? product.price));
@@ -955,6 +957,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 >
                   Comparateur
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    document.getElementById('avis-clients')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-[#F8FAFC] transition-colors"
+                >
+                  <span>Notes &amp; avis clients</span>
+                  <span className="tabular-nums text-xs text-slate-500">({liveReviewCount})</span>
+                </button>
               </div>
             </div>
           </div>
@@ -971,6 +983,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           onReviewSubmitted={(review) => {
             setReviews((prev) => [review, ...prev]);
             setAlreadyReviewed(true);
+          }}
+          onReviewUpdated={(updated) => {
+            setReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          }}
+          onReviewDeleted={(deletedId) => {
+            setReviews((prev) => {
+              const next = prev.filter((r) => r.id !== deletedId);
+              setAlreadyReviewed(next.some((r) => r.isOwner));
+              return next;
+            });
           }}
           onHelpfulUpdated={(reviewId, helpfulCount, hasVotedHelpful) => {
             setReviews((prev) =>

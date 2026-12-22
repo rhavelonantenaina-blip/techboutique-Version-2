@@ -175,6 +175,8 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [moduleSearch, setModuleSearch] = useState('');
   const [showAllModules, setShowAllModules] = useState(false);
+  const [messengerDrawerOpen, setMessengerDrawerOpen] = useState(false);
+  const [unreadMessenger, setUnreadMessenger] = useState(0);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -339,6 +341,25 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     }
   }, [subscriptionExpired, activeModule, staffUser]);
 
+  // Poll unread Messenger count so topbar and sidebar badges stay live
+  useEffect(() => {
+    if (!staffUser) return;
+    let cancelled = false;
+    const refreshUnread = () => {
+      void apiRequest<{ unread?: number }>('/messaging/messenger/notifications')
+        .then((res) => {
+          if (!cancelled && typeof res.unread === 'number') setUnreadMessenger(res.unread);
+        })
+        .catch(() => undefined);
+    };
+    refreshUnread();
+    const timer = window.setInterval(refreshUnread, 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [staffUser]);
+
   const navItems = useMemo(() => {
     if (!staffUser) return [];
     if (subscriptionExpired) {
@@ -350,6 +371,8 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
     if (hasPermission(staffUser, 'reports.view')) {
       items.push({ id: 'analytics', label: 'Analytique', icon: TrendingUp });
     }
+    // Always expose Messagerie near the top so ADMIN, SUPERADMIN and staff can discuss anytime
+    items.push({ id: 'messenger', label: 'Messagerie', icon: MessageSquare });
 
     // ---- Groupe Catalogue & Produit (ADMIN / MANAGER / STOCK_KEEPER) ----
     if (staffUser.role !== 'SUPERADMIN' && hasPermission(staffUser, 'catalog.view')) {
@@ -430,7 +453,7 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
       items.push({ id: 'parametres', label: 'Paramètres', icon: Settings });
     }
     return items;
-  }, [staffUser]);
+  }, [staffUser, subscriptionExpired]);
 
   const visibleNavItems = useMemo(() => {
     const query = moduleSearch.trim().toLocaleLowerCase();
@@ -674,6 +697,11 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.id === 'messenger' && unreadMessenger > 0 && (
+                  <span className="rounded-full bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                    {unreadMessenger > 99 ? '99+' : unreadMessenger}
+                  </span>
+                )}
                 {hasChildren && (
                   isActive
                     ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-300" />
@@ -775,6 +803,31 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
         </div>
       )}
 
+      {/* Slide-over instant Messenger drawer */}
+      {messengerDrawerOpen && activeModule !== 'messenger' && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button
+            type="button"
+            aria-label="Fermer la messagerie"
+            className="fixed inset-0 bg-slate-950/35 backdrop-blur-[1px]"
+            onClick={() => setMessengerDrawerOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <MessengerView
+              staffUser={staffUser}
+              stores={stores.length > 0 ? stores : snapshot.stores}
+              compact
+              onUnreadChange={setUnreadMessenger}
+              onClose={() => setMessengerDrawerOpen(false)}
+              onExpand={() => {
+                setMessengerDrawerOpen(false);
+                setActiveModule('messenger');
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Main app shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
@@ -793,6 +846,21 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
             </h1>
           </div>
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMessengerDrawerOpen(true)}
+              aria-label="Ouvrir la messagerie instantanée"
+              title="Messagerie instantanée"
+              className="relative flex h-9 items-center gap-1.5 rounded-xl border border-[#E4E9F4] bg-white px-2.5 sm:px-3 text-xs font-semibold text-[#0A2540] transition-colors hover:border-[#2B4EA2]/40 hover:bg-[#EEF3FC] hover:text-[#2B4EA2] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500"
+            >
+              <MessageSquare className="h-4 w-4" />
+              <span className="hidden sm:inline">Messagerie</span>
+              {unreadMessenger > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white tabular-nums">
+                  {unreadMessenger > 99 ? '99+' : unreadMessenger}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => void loadBackOfficeData()}
@@ -980,7 +1048,11 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
             )}
 
             {activeModule === 'messenger' && (
-              <MessengerView staffUser={staffUser} />
+              <MessengerView
+                staffUser={staffUser}
+                stores={stores.length > 0 ? stores : snapshot.stores}
+                onUnreadChange={setUnreadMessenger}
+              />
             )}
 
             {activeModule === 'rbac' && staffUser.role === 'ADMIN' && (
@@ -1034,6 +1106,13 @@ export const BackOfficeView: React.FC<BackOfficeViewProps> = ({
                 categories={categories}
                 products={products.length ? products : snapshot.products}
                 canManage={hasPermission(staffUser, 'attribute.create')}
+                canEdit={hasPermission(staffUser, 'attribute.update')}
+                canDelete={hasPermission(staffUser, 'attribute.delete')}
+                canManageValues={hasPermission(staffUser, 'attribute.manage_values')}
+                canToggleStatus={
+                  hasPermission(staffUser, 'attribute.activate') ||
+                  hasPermission(staffUser, 'attribute.deactivate')
+                }
                 onReload={async () => {
                   await Promise.all([loadBackOfficeData(), onRefreshSnapshot()]);
                 }}
@@ -2222,17 +2301,7 @@ const ProductsSection: React.FC<{
       </div>
 
       {showForm && canEdit && (
-        <div className="tb-dash-card border-[#8B5CF6]/40 p-5">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="text-sm font-bold text-[#4C1D95]">Création produit</h2>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[#F8FAFC] transition-colors"
-            >
-              Fermer
-            </button>
-          </div>
+        <div className="mx-auto w-full max-w-4xl">
           <ProductWizard
             staffUser={staffUser}
             stores={stores}

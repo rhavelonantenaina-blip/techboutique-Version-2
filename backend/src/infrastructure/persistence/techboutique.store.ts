@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   calculateCheckoutTotals,
   calculateLoyaltyPointsForAmount,
+  calculateVolumeUnitPrice,
   canAccessStore,
   categorySupportsSizes,
   getEffectiveVariantPrice,
@@ -5959,8 +5960,58 @@ this.posSessions = loaded.posSessions;
       const u = this.staffUsers.find((x) => x.id === id);
       return u ? { type: 'staff', id: u.id, name: u.name, role: u.role } : null;
     }
-    const c = this.clientAccounts.find((x) => x.id === id);
+    const c = this.clientAccounts.find((x) => x.id === id || x.customerId === id);
     return c ? { type: 'client', id: c.id, name: c.name } : null;
+  }
+
+  /** Returns sanitized client accounts reachable by the actor in Messenger (scoped per store for non-superadmins). */
+  listMessengerClientContacts(actor: PublicStaffUser): Array<{
+    id: string;
+    customerId: string;
+    name: string;
+    email: string;
+    phone: string;
+  }> {
+    const canSeeAll = actor.role === 'SUPERADMIN';
+    const allowedStoreIds = new Set(actor.storeIds);
+    const customerStoreIds = new Map<string, string[]>();
+    for (const cust of this.customers) {
+      customerStoreIds.set(cust.id, cust.storeIds ?? []);
+    }
+    const orderCustomerIds = new Set<string>();
+    if (!canSeeAll) {
+      for (const order of this.orders) {
+        if (order.customerId && order.items.some((item) => allowedStoreIds.has(item.storeId))) {
+          orderCustomerIds.add(order.customerId);
+        }
+      }
+    }
+    const conversationClientIds = new Set<string>();
+    if (!canSeeAll) {
+      for (const conv of this.messengerConversations) {
+        if (this.isMessengerParticipant(conv, 'staff', actor.id)) {
+          for (const p of conv.participants) {
+            if (p.type === 'client') conversationClientIds.add(p.id);
+          }
+        }
+      }
+    }
+
+    return this.clientAccounts
+      .filter((account) => {
+        if (canSeeAll) return true;
+        if (conversationClientIds.has(account.id)) return true;
+        if (orderCustomerIds.has(account.customerId)) return true;
+        const cStores = customerStoreIds.get(account.customerId) ?? [];
+        return cStores.some((sid) => allowedStoreIds.has(sid));
+      })
+      .map((account) => ({
+        id: account.id,
+        customerId: account.customerId,
+        name: account.name,
+        email: account.email,
+        phone: account.phone,
+      }));
   }
 
   private isMessengerParticipant(conv: MessengerConversation, type: MessengerParticipant['type'], id: string): boolean {
@@ -6172,14 +6223,29 @@ this.posSessions = loaded.posSessions;
   // =========================================================================
 
   // M01/M03 — Auto-service boutique (infos + moyens de paiement)
-  updateStoreInfo(actor: PublicStaffUser, storeId: string, patch: { name?: string; phone?: string; address?: string; description?: string }): { ok: true; store: Store } | { ok: false; error: string } {
+  updateStoreInfo(
+    actor: PublicStaffUser,
+    storeId: string,
+    patch: {
+      name?: string;
+      specialty?: string;
+      city?: string;
+      phone?: string;
+      address?: string;
+      openingHours?: string;
+      description?: string;
+    },
+  ): { ok: true; store: Store } | { ok: false; error: string } {
     const store = this.stores.find((s) => s.id === storeId);
     if (!store) return { ok: false, error: 'Boutique introuvable.' };
     if (actor.role !== 'SUPERADMIN' && !actor.storeIds.includes(storeId)) return { ok: false, error: 'Accès refusé.' };
     if (patch.name !== undefined) store.name = String(patch.name).trim().slice(0, 180) || store.name;
+    if (patch.specialty !== undefined) store.specialty = String(patch.specialty).trim().slice(0, 160);
+    if (patch.city !== undefined) store.city = String(patch.city).trim().slice(0, 120) || store.city;
     if (patch.phone !== undefined) store.phone = String(patch.phone).trim().slice(0, 40) || undefined;
     if (patch.address !== undefined) store.address = String(patch.address).trim().slice(0, 240) || undefined;
-    if (patch.description !== undefined) store.description = String(patch.description).slice(0, 600);
+    if (patch.openingHours !== undefined) store.openingHours = String(patch.openingHours).trim().slice(0, 240) || undefined;
+    if (patch.description !== undefined) store.description = String(patch.description).trim().slice(0, 2000);
     this.addAudit({ entityType: 'store', entityId: store.id, action: 'boutique.info.updated', actorId: actor.id, actorName: actor.name, storeId: store.id, summary: `Mise à jour infos boutique ${store.name}` });
     this.save();
     return { ok: true, store: clone(store) };
@@ -8440,6 +8506,10 @@ this.posSessions = loaded.posSessions;
     desiredLeadTimeDays: number;
     deliveryLocation: string;
     frequency: OrderFrequency;
+    nif?: string;
+    stat?: string;
+    billingAddress?: string;
+    paymentTermsPreference?: string;
     attachmentName?: string;
   }): { ok: true; rfq: B2BRfqRequest } | { ok: false; error: string } {
     if (!input.companyOrName.trim() || !input.contact.trim() || !input.specifications.trim()) {
@@ -8452,10 +8522,21 @@ this.posSessions = loaded.posSessions;
       : this.stores.slice(0, 2);
 
     const rfqId = `rfq-${crypto.randomUUID().slice(0, 8)}`;
+    const maxSeq = this.b2bRfqs.reduce((max, r) => {
+      const m = r.rfqNumber.match(/(\d+)$/);
+      const n = m ? Number(m[1]) : 0;
+      return Math.max(max, Number.isFinite(n) ? n : 0);
+    }, 0);
+    const rfqNumber = `RFQ-${new Date().getFullYear()}-${String(maxSeq + 1).padStart(3, '0')}`;
     const baseRefPrice = prod ? prod.price : 250000;
+    const volumePricing = prod?.volumeTiers?.length
+      ? calculateVolumeUnitPrice(prod.price, qty, prod.volumeTiers)
+      : null;
+
     const autoOffers: B2BQuoteOffer[] = matchingStores.map((st, idx) => {
       const discountFactor = qty >= 20 ? 0.82 : qty >= 10 ? 0.88 : 0.94;
-      const unitPrice = Math.round(baseRefPrice * (discountFactor + idx * 0.03));
+      const computedBase = volumePricing ? volumePricing.unitPrice : Math.round(baseRefPrice * discountFactor);
+      const unitPrice = idx === 0 ? computedBase : Math.round(computedBase * (1 + idx * 0.03));
       return {
         id: `off-${crypto.randomUUID().slice(0, 8)}`,
         rfqId,
@@ -8466,9 +8547,11 @@ this.posSessions = loaded.posSessions;
         leadTimeDays: Math.max(1, Math.min(input.desiredLeadTimeDays || 5, 2 + idx * 2)),
         shippingFee: input.deliveryLocation.toLowerCase().includes('antananarivo') && idx === 0 ? 0 : 25000,
         warranty: 'Garantie professionnelle 24 mois + facture TVA 20%',
-        paymentTerms: idx === 0 ? '30% acompte + 70% à la réception' : '50% commande + 50% livraison',
+        paymentTerms:
+          input.paymentTermsPreference?.trim() ||
+          (idx === 0 ? '30% acompte + 70% à la réception' : '50% commande + 50% livraison'),
         validUntil: new Date(Date.now() + 21 * 86400 * 1000).toISOString().slice(0, 10),
-        note: `Proposition B2B automatique pré-chiffrée pour ${qty} unité(s) livrées à ${input.deliveryLocation}.`,
+        note: `Proposition B2B pré-chiffrée pour ${qty} unité(s) livrées à ${input.deliveryLocation}.`,
         status: 'proposed',
         createdAt: new Date().toISOString(),
       };
@@ -8476,7 +8559,7 @@ this.posSessions = loaded.posSessions;
 
     const rfq: B2BRfqRequest = {
       id: rfqId,
-      rfqNumber: `RFQ-2026-${String(this.b2bRfqs.length + 1).padStart(3, '0')}`,
+      rfqNumber,
       clientId: input.clientId,
       customerId: input.customerId,
       companyOrName: input.companyOrName.trim(),
@@ -8485,10 +8568,14 @@ this.posSessions = loaded.posSessions;
       categoryName: input.categoryName.trim() || 'Équipement Multi-Boutiques',
       quantity: qty,
       specifications: input.specifications.trim(),
-      ...(input.targetBudget ? { targetBudget: Number(input.targetBudget) } : {}),
+      ...(input.targetBudget && input.targetBudget > 0 ? { targetBudget: Number(input.targetBudget) } : {}),
       desiredLeadTimeDays: Math.max(1, Number(input.desiredLeadTimeDays || 5)),
       deliveryLocation: input.deliveryLocation.trim() || 'Antananarivo',
       frequency: input.frequency || 'ponctuelle',
+      ...(input.nif?.trim() ? { nif: input.nif.trim() } : {}),
+      ...(input.stat?.trim() ? { stat: input.stat.trim() } : {}),
+      ...(input.billingAddress?.trim() ? { billingAddress: input.billingAddress.trim() } : {}),
+      ...(input.paymentTermsPreference?.trim() ? { paymentTermsPreference: input.paymentTermsPreference.trim() } : {}),
       ...(input.attachmentName?.trim() ? { attachmentName: input.attachmentName.trim() } : {}),
       status: autoOffers.length > 0 ? 'quoted' : 'open',
       offers: autoOffers,
@@ -8499,7 +8586,7 @@ this.posSessions = loaded.posSessions;
           senderRole: 'seller',
           senderName: matchingStores[0]?.name || 'TechNova Informatique',
           storeId: matchingStores[0]?.id,
-          body: `Demande ${`RFQ-2026-${String(this.b2bRfqs.length + 1).padStart(3, '0')}`} reçue. Une première offre chiffrée est disponible ci-dessus pour ${qty} unité(s).`,
+          body: `Demande ${rfqNumber} enregistrée. ${autoOffers.length} proposition(s) chiffrée(s) disponible(s) pour ${qty} unité(s).`,
           createdAt: new Date().toISOString(),
         },
       ],
@@ -8517,6 +8604,7 @@ this.posSessions = loaded.posSessions;
   ): { ok: true; rfq: B2BRfqRequest } | { ok: false; error: string } {
     const rfq = this.b2bRfqs.find((r) => r.id === rfqId);
     if (!rfq) return { ok: false, error: 'Demande de devis B2B introuvable.' };
+    if (rfq.status === 'cancelled') return { ok: false, error: 'Cette demande de devis a été annulée.' };
     if (!input.body.trim()) return { ok: false, error: 'Le message ne peut pas être vide.' };
 
     const msg: B2BMessage = {
@@ -8534,6 +8622,29 @@ this.posSessions = loaded.posSessions;
     return { ok: true, rfq: clone(rfq) };
   }
 
+  cancelB2BRfq(
+    rfqId: string,
+    clientId: string,
+    customerId?: string,
+  ): { ok: true; rfq: B2BRfqRequest } | { ok: false; status: number; error: string } {
+    const rfq = this.b2bRfqs.find((r) => r.id === rfqId);
+    if (!rfq) return { ok: false, status: 404, error: 'Demande de devis B2B introuvable.' };
+    const isOwner = rfq.clientId === clientId || (customerId && rfq.customerId === customerId);
+    if (!isOwner) return { ok: false, status: 403, error: 'Accès refusé à cette demande de devis.' };
+    if (rfq.status === 'converted') {
+      return { ok: false, status: 400, error: 'Un devis déjà converti en commande ne peut pas être annulé.' };
+    }
+    if (rfq.status === 'cancelled') {
+      return { ok: true, rfq: clone(rfq) };
+    }
+    rfq.status = 'cancelled';
+    rfq.offers.forEach((o) => {
+      if (o.status === 'proposed') o.status = 'declined';
+    });
+    this.save();
+    return { ok: true, rfq: clone(rfq) };
+  }
+
   convertB2BQuoteToOrder(input: {
     rfqId: string;
     offerId: string;
@@ -8545,6 +8656,9 @@ this.posSessions = loaded.posSessions;
   }): { ok: true; order: Order; rfq: B2BRfqRequest } | { ok: false; error: string } {
     const rfq = this.b2bRfqs.find((r) => r.id === input.rfqId);
     if (!rfq) return { ok: false, error: 'Demande de devis introuvable.' };
+    if (rfq.status === 'cancelled') {
+      return { ok: false, error: 'Impossible de convertir un devis annulé.' };
+    }
     const offer = rfq.offers.find((o) => o.id === input.offerId);
     if (!offer) return { ok: false, error: 'Offre fournisseur introuvable.' };
 

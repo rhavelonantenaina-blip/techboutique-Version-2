@@ -157,4 +157,9 @@ export class MessagingController {
   messengerNotifications(@Req() request: AuthenticatedRequest) {
     return this.messaging.notifications(request);
   }
+
+  @Get('messenger/clients')
+  messengerClients(@Req() request: AuthenticatedRequest) {
+    return this.messaging.clientContacts(request);
+  }
 }

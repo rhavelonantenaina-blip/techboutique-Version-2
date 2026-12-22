@@ -93,7 +93,14 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
-  const activeToken = path.startsWith('/client/') ? clientBearerToken : bearerToken;
+  const isClientPath =
+    path.startsWith('/client/') ||
+    path.startsWith('/public/orders') ||
+    path.startsWith('/public/payments') ||
+    path.startsWith('/public/b2b') ||
+    path.startsWith('/public/quotes') ||
+    /^\/public\/products\/[^/]+\/community(\?|$)/.test(path);
+  const activeToken = isClientPath ? clientBearerToken : bearerToken;
   if (activeToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${activeToken}`);
   }
@@ -113,7 +120,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   });
 
   if (res.status === 401) {
-    if (path.startsWith('/client/')) {
+    if (isClientPath) {
       clientBearerToken = null;
     } else if (!path.startsWith('/auth/login')) {
       // Avoid retrying every protected request with an already-revoked token.

@@ -302,31 +302,25 @@ export function createApiRouter() {
   });
 
   // =========================================================================
-  // B2B RFQ & NEGOTIATION ROUTES
+  // B2B RFQ & NEGOTIATION ROUTES (Compte client obligatoire)
   // =========================================================================
 
-  router.get('/public/b2b/quotes', (req, res) => {
-    const optClient = resolveOptionalClientId(req);
-    const rfqs = dbStore.b2bRfqs.map((r) => {
-      const isOwner = Boolean(optClient.clientId && r.clientId === optClient.clientId);
-      const isProtected = Boolean(r.clientId);
-      return {
-        ...r,
-        contact: !isProtected || isOwner ? r.contact : maskReference(r.contact),
-        isOwner,
-      };
-    });
+  router.get('/public/b2b/quotes', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const rfqs = dbStore.b2bRfqs
+      .filter((r) => r.clientId === account.id || (account.customerId && r.customerId === account.customerId))
+      .map((r) => ({ ...r, isOwner: true }));
     res.json({ rfqs });
   });
 
-  router.post('/public/b2b/quotes', publicWriteLimiter, (req, res) => {
-    const optClient = resolveOptionalClientId(req);
+  router.post('/public/b2b/quotes', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
     const body = req.body ?? {};
     const result = dbStore.submitB2BRfq({
-      clientId: optClient.clientId,
-      customerId: optClient.customerId,
-      companyOrName: sanitizeText(body.companyOrName, 160),
-      contact: sanitizeText(body.contact, 160),
+      clientId: account.id,
+      customerId: account.customerId,
+      companyOrName: sanitizeText(body.companyOrName || account.name, 160),
+      contact: sanitizeText(body.contact || account.email || account.phone, 160),
       productId: body.productId ? sanitizeText(body.productId, 80) : undefined,
       categoryName: sanitizeText(body.categoryName || 'Équipement Pro', 100),
       quantity: Number(body.quantity ?? 1),
@@ -335,6 +329,12 @@ export function createApiRouter() {
       desiredLeadTimeDays: Number(body.desiredLeadTimeDays ?? 5),
       deliveryLocation: sanitizeText(body.deliveryLocation || 'Antananarivo', 160),
       frequency: (body.frequency as OrderFrequency) || 'ponctuelle',
+      nif: body.nif ? sanitizeText(body.nif, 60) : undefined,
+      stat: body.stat ? sanitizeText(body.stat, 60) : undefined,
+      billingAddress: body.billingAddress ? sanitizeText(body.billingAddress, 240) : undefined,
+      paymentTermsPreference: body.paymentTermsPreference
+        ? sanitizeText(body.paymentTermsPreference, 120)
+        : undefined,
       attachmentName: body.attachmentName ? sanitizeText(body.attachmentName, 160) : undefined,
     });
     if (!result.ok) {
@@ -344,21 +344,24 @@ export function createApiRouter() {
     res.status(201).json({ rfq: result.rfq });
   });
 
-  router.post('/public/b2b/quotes/:id/messages', publicWriteLimiter, (req, res) => {
-    const optClient = resolveOptionalClientId(req);
+  router.post('/public/b2b/quotes/:id/messages', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
     const existingRfq = dbStore.b2bRfqs.find((r) => r.id === req.params.id);
     if (!existingRfq) {
       res.status(404).json({ error: 'Demande de devis B2B introuvable.' });
       return;
     }
-    if (existingRfq.clientId && existingRfq.clientId !== optClient.clientId) {
-      res.status(403).json({ error: 'Authentification du compte propriétaire requise pour répondre à ce devis.' });
+    const isOwner =
+      existingRfq.clientId === account.id ||
+      (account.customerId && existingRfq.customerId === account.customerId);
+    if (!isOwner) {
+      res.status(403).json({ error: 'Accès refusé : vous n’êtes pas le propriétaire de ce devis.' });
       return;
     }
     const body = req.body ?? {};
     const result = dbStore.addB2BMessage(String(req.params.id), {
       senderRole: 'buyer',
-      senderName: sanitizeText(body.senderName || 'Acheteur Pro', 120),
+      senderName: sanitizeText(body.senderName || account.name || existingRfq.companyOrName, 120),
       body: sanitizeText(body.body, 2000),
     });
     if (!result.ok) {
@@ -368,15 +371,28 @@ export function createApiRouter() {
     res.status(201).json({ rfq: result.rfq });
   });
 
-  router.post('/public/b2b/quotes/:rfqId/accept/:offerId', publicWriteLimiter, (req, res) => {
-    const optClient = resolveOptionalClientId(req);
+  router.post('/public/b2b/quotes/:id/cancel', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const result = dbStore.cancelB2BRfq(String(req.params.id), account.id, account.customerId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ rfq: result.rfq });
+  });
+
+  router.post('/public/b2b/quotes/:rfqId/accept/:offerId', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
     const existingRfq = dbStore.b2bRfqs.find((r) => r.id === req.params.rfqId);
     if (!existingRfq) {
       res.status(404).json({ error: 'Demande de devis introuvable.' });
       return;
     }
-    if (existingRfq.clientId && existingRfq.clientId !== optClient.clientId) {
-      res.status(403).json({ error: 'Authentification du propriétaire requise pour accepter ce devis.' });
+    const isOwner =
+      existingRfq.clientId === account.id ||
+      (account.customerId && existingRfq.customerId === account.customerId);
+    if (!isOwner) {
+      res.status(403).json({ error: 'Accès refusé : vous n’êtes pas le propriétaire de ce devis.' });
       return;
     }
     const body = req.body ?? {};
@@ -384,10 +400,10 @@ export function createApiRouter() {
       rfqId: String(req.params.rfqId),
       offerId: String(req.params.offerId),
       idempotencyKey: sanitizeText(body.idempotencyKey || `b2b-${req.params.rfqId}-${req.params.offerId}`, 120),
-      customerId: optClient.customerId,
-      customerName: body.customerName ? sanitizeText(body.customerName, 120) : undefined,
-      customerPhone: body.customerPhone ? sanitizeText(body.customerPhone, 60) : undefined,
-      customerEmail: body.customerEmail ? sanitizeText(body.customerEmail, 120) : undefined,
+      customerId: account.customerId,
+      customerName: body.customerName ? sanitizeText(body.customerName, 120) : account.name,
+      customerPhone: body.customerPhone ? sanitizeText(body.customerPhone, 60) : account.phone,
+      customerEmail: account.email || (body.customerEmail ? sanitizeText(body.customerEmail, 120) : undefined),
     });
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -421,7 +437,11 @@ export function createApiRouter() {
     res.json({ store, productsCount: storeProducts.length, promoCount });
   });
 
-  const toPublicReview = (review: ProductReview, viewerClientId?: string): ProductReview => {
+  const toPublicReview = (
+    review: ProductReview,
+    viewerClientId?: string,
+    viewerCustomerId?: string,
+  ): ProductReview => {
     const voters = Array.isArray(review.helpfulVoterIds) ? review.helpfulVoterIds : [];
     const { helpfulVoterIds: _omitVoters, ...rest } = review;
     void _omitVoters;
@@ -430,7 +450,22 @@ export function createApiRouter() {
       photos: Array.isArray(review.photos) ? review.photos.slice(0, 4) : [],
       helpfulCount: typeof review.helpfulCount === 'number' ? review.helpfulCount : voters.length,
       hasVotedHelpful: viewerClientId ? voters.includes(viewerClientId) : false,
+      isOwner: Boolean(viewerCustomerId && review.customerId === viewerCustomerId),
     };
+  };
+
+  const recalculateProductRating = (productId: string) => {
+    const product = dbStore.products.find((p) => p.id === productId);
+    if (!product) return;
+    const productReviews = dbStore.reviews.filter((r) => r.productId === productId);
+    if (productReviews.length === 0) {
+      product.rating = 0;
+      product.reviewCount = 0;
+      return;
+    }
+    const avg = productReviews.reduce((s, r) => s + r.rating, 0) / productReviews.length;
+    product.rating = Number(avg.toFixed(1));
+    product.reviewCount = productReviews.length;
   };
 
   router.get('/public/review-photos/:filename', (req, res) => {
@@ -459,7 +494,7 @@ export function createApiRouter() {
     }
     const optClient = resolveOptionalClientId(req);
     const rawReviews = dbStore.reviews.filter((r) => r.productId === product.id);
-    const reviews = rawReviews.map((r) => toPublicReview(r, optClient.clientId));
+    const reviews = rawReviews.map((r) => toPublicReview(r, optClient.clientId, optClient.customerId));
     const questions = dbStore.questions.filter((q) => q.productId === product.id);
     const hasPurchased = optClient.customerId
       ? dbStore.orders.some(
@@ -569,11 +604,11 @@ export function createApiRouter() {
     res.status(201).json({ ticket });
   });
 
-  router.post('/public/quotes', publicWriteLimiter, (req, res) => {
-    const optClient = resolveOptionalClientId(req);
+  router.post('/public/quotes', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
     const body = req.body ?? {};
-    const companyOrName = sanitizeText(body.companyOrName, 160);
-    const contact = sanitizeText(body.contact, 160);
+    const companyOrName = sanitizeText(body.companyOrName || account.name, 160);
+    const contact = sanitizeText(body.contact || account.email || account.phone, 160);
     const itemsSummary = sanitizeText(body.itemsSummary, 1000);
     if (!companyOrName || !contact || !itemsSummary) {
       res.status(400).json({ error: 'Nom/Entreprise, contact et détail des besoins requis.' });
@@ -581,7 +616,7 @@ export function createApiRouter() {
     }
     const quote = {
       id: `dev-${crypto.randomUUID().slice(0, 8)}`,
-      clientId: optClient.clientId,
+      clientId: account.id,
       storeId: body.storeId ? sanitizeText(body.storeId, 80) : undefined,
       companyOrName,
       contact,
@@ -595,16 +630,12 @@ export function createApiRouter() {
     res.status(201).json({ quote });
   });
 
-  router.post('/public/orders', publicWriteLimiter, (req, res) => {
+  router.post('/public/orders', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     const body = req.body ?? {};
-    const optClient = resolveOptionalClientId(req);
-    // Un compte client est obligatoire pour commander (pas de commande anonyme).
-    if (process.env.TB_REQUIRE_ACCOUNT !== 'false' && !optClient.customerId) {
-      res.status(401).json({ error: 'Créez un compte ou connectez-vous pour passer commande.' });
-      return;
-    }
-    const contactEmail = sanitizeText(body.customerEmail, 160);
-    const contactPhone = sanitizeText(body.customerPhone, 50);
+    const account = req.clientAccount!;
+    const customerName = sanitizeText(body.customerName || account.name, 140);
+    const contactEmail = sanitizeText(body.customerEmail || account.email, 160);
+    const contactPhone = sanitizeText(body.customerPhone || account.phone, 50);
     if (!contactEmail && !contactPhone) {
       res.status(400).json({ error: 'Un e-mail ou un téléphone de contact est requis.' });
       return;
@@ -619,10 +650,10 @@ export function createApiRouter() {
       idempotencyKey,
       cartSessionKey: body.cartSessionKey ? sanitizeText(body.cartSessionKey, 120) : undefined,
       // Strictly ignore body.customerId to prevent IDOR / account attachment spoofing
-      customerId: optClient.customerId,
-      customerName: sanitizeText(body.customerName, 140),
-      customerPhone: sanitizeText(body.customerPhone, 50),
-      customerEmail: body.customerEmail ? sanitizeText(body.customerEmail, 160) : undefined,
+      customerId: account.customerId,
+      customerName,
+      customerPhone: contactPhone,
+      customerEmail: contactEmail || undefined,
       deliveryMethod: body.deliveryMethod || 'delivery',
       deliveryVehicle:
         body.deliveryVehicle === 'voiture'
@@ -662,9 +693,9 @@ export function createApiRouter() {
     res.json({ destinations: dbStore.listPublicPaymentDestinations(storeIds) });
   });
 
-  router.post('/public/payments/mobile-money', publicWriteLimiter, (req, res) => {
+  router.post('/public/payments/mobile-money', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     const body = req.body ?? {};
-    const optClient = resolveOptionalClientId(req);
+    const account = req.clientAccount!;
     const orderId = sanitizeText(body.orderId, 80);
     if (!orderId) {
       res.status(400).json({ error: 'Identifiant de commande requis.' });
@@ -675,11 +706,7 @@ export function createApiRouter() {
       res.status(404).json({ error: 'Commande introuvable.' });
       return;
     }
-    if (
-      optClient.customerId &&
-      order.customerId !== 'cust-guest' &&
-      order.customerId !== optClient.customerId
-    ) {
+    if (order.customerId !== account.customerId) {
       res.status(403).json({ error: 'Cette commande ne correspond pas à votre compte.' });
       return;
     }
@@ -758,7 +785,7 @@ export function createApiRouter() {
         payerName,
         simRegisteredName,
         idempotencyKey,
-        submittedById: optClient.clientId ?? order.customerId,
+        submittedById: account.id,
       });
       if (!reqRes.ok) {
         res.status(400).json({ error: reqRes.error });
@@ -778,29 +805,29 @@ export function createApiRouter() {
     });
   });
 
-  router.post('/public/payments', publicWriteLimiter, (req, res) => {
+  router.post('/public/payments', publicWriteLimiter, clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
     const body = req.body ?? {};
+    const account = req.clientAccount!;
+    const orderId = sanitizeText(body.orderId, 80);
+    if (!orderId) {
+      res.status(400).json({ error: 'Identifiant de commande requis.' });
+      return;
+    }
+    const order = dbStore.orders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Commande introuvable.' });
+      return;
+    }
+    if (order.customerId !== account.customerId) {
+      res.status(403).json({ error: 'Cette commande ne correspond pas à votre compte.' });
+      return;
+    }
     const method = (body.method as PaymentMethod) || 'mobile_money';
     const isManualMobileMoney =
       method === 'mobile_money' &&
       Boolean(body.manualVerification || body.simRegisteredName || body.beneficiaryPhone || body.smsProof);
 
     if (isManualMobileMoney) {
-      const optClient = resolveOptionalClientId(req);
-      const orderId = sanitizeText(body.orderId, 80);
-      const order = dbStore.orders.find((o) => o.id === orderId);
-      if (!order) {
-        res.status(404).json({ error: 'Commande introuvable.' });
-        return;
-      }
-      if (
-        optClient.customerId &&
-        order.customerId !== 'cust-guest' &&
-        order.customerId !== optClient.customerId
-      ) {
-        res.status(403).json({ error: 'Cette commande ne correspond pas à votre compte.' });
-        return;
-      }
       if (order.status === 'cancelled' || order.status === 'refunded') {
         res.status(400).json({ error: 'Impossible de soumettre un paiement pour une commande annulée ou remboursée.' });
         return;
@@ -835,7 +862,7 @@ export function createApiRouter() {
         payerName: payerName || undefined,
         simRegisteredName: simRegisteredName || undefined,
         idempotencyKey: sanitizeText(body.idempotencyKey || crypto.randomUUID(), 120),
-        submittedById: optClient.clientId ?? order.customerId,
+        submittedById: account.id,
       });
       if (!reqRes.ok) {
         res.status(400).json({ error: reqRes.error });
@@ -852,7 +879,7 @@ export function createApiRouter() {
     }
 
     const result = dbStore.confirmPayment({
-      orderId: sanitizeText(body.orderId, 80),
+      orderId,
       idempotencyKey: sanitizeText(body.idempotencyKey || crypto.randomUUID(), 120),
       method,
       amount: Number(body.amount ?? 0),
@@ -1439,13 +1466,82 @@ export function createApiRouter() {
     };
     dbStore.reviews.unshift(review);
 
-    const productReviews = dbStore.reviews.filter((r) => r.productId === product.id);
-    const avg = productReviews.reduce((s, r) => s + r.rating, 0) / productReviews.length;
-    product.rating = Number(avg.toFixed(1));
-    product.reviewCount = productReviews.length;
+    recalculateProductRating(product.id);
     dbStore.save();
 
-    res.status(201).json({ review: toPublicReview(review, account.id) });
+    res.status(201).json({ review: toPublicReview(review, account.id, account.customerId) });
+  });
+
+  router.put('/client/products/:id/reviews/:reviewId', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const product = dbStore.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produit introuvable.' });
+      return;
+    }
+    const review = dbStore.reviews.find(
+      (r) => r.id === req.params.reviewId && r.productId === product.id,
+    );
+    if (!review) {
+      res.status(404).json({ error: 'Avis introuvable.' });
+      return;
+    }
+    if (review.customerId !== account.customerId) {
+      res.status(403).json({ error: 'Vous ne pouvez modifier que vos propres avis.' });
+      return;
+    }
+    const rawRating = Number(req.body?.rating);
+    const rating = Number.isFinite(rawRating)
+      ? Math.min(5, Math.max(1, Math.round(rawRating)))
+      : review.rating;
+    const title = sanitizeText(req.body?.title, 120);
+    const comment = sanitizeText(req.body?.comment, 1500);
+    if (!title || !comment) {
+      res.status(400).json({ error: 'Titre et commentaire obligatoires.' });
+      return;
+    }
+    const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : review.photos ?? [];
+    if (rawPhotos.length > 4) {
+      res.status(400).json({ error: 'Maximum 4 photos par avis.' });
+      return;
+    }
+    const validatedPhotos: string[] = [];
+    for (const candidate of rawPhotos) {
+      if (!reviewPhotoStore.isValidPhotoUrl(candidate)) {
+        res.status(400).json({ error: 'Une ou plusieurs photos jointes sont invalides.' });
+        return;
+      }
+      if (!validatedPhotos.includes(candidate)) {
+        validatedPhotos.push(candidate);
+      }
+    }
+    review.rating = rating;
+    review.title = title;
+    review.comment = comment;
+    review.photos = validatedPhotos;
+    review.updatedAt = new Date().toISOString();
+    recalculateProductRating(product.id);
+    dbStore.save();
+    res.json({ review: toPublicReview(review, account.id, account.customerId) });
+  });
+
+  router.delete('/client/products/:id/reviews/:reviewId', clientAuthGuard, (req: ClientAuthenticatedRequest, res) => {
+    const account = req.clientAccount!;
+    const idx = dbStore.reviews.findIndex(
+      (r) => r.id === req.params.reviewId && r.productId === req.params.id,
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: 'Avis introuvable.' });
+      return;
+    }
+    if (dbStore.reviews[idx].customerId !== account.customerId) {
+      res.status(403).json({ error: 'Vous ne pouvez supprimer que vos propres avis.' });
+      return;
+    }
+    const removed = dbStore.reviews.splice(idx, 1)[0];
+    recalculateProductRating(removed.productId);
+    dbStore.save();
+    res.json({ ok: true, deletedId: removed.id });
   });
 
   router.post('/client/products/:id/reviews/:reviewId/helpful', clientAuthGuard, publicWriteLimiter, (req: ClientAuthenticatedRequest, res) => {
@@ -1481,7 +1577,7 @@ export function createApiRouter() {
     const account = req.clientAccount!;
     const reviews = dbStore.reviews
       .filter((r) => r.customerId === account.customerId)
-      .map((r) => toPublicReview(r, account.id));
+      .map((r) => toPublicReview(r, account.id, account.customerId));
     res.json({ reviews });
   });
 
@@ -2021,7 +2117,8 @@ export function createApiRouter() {
     const inheritedAttrs = ancestors.flatMap((a) => a.attributes ?? []);
     const ownAttrs = cat.attributes ?? [];
     const allAttrs = [...inheritedAttrs, ...ownAttrs];
-    const requiredAttrs = allAttrs.filter((a) => a.required);
+    const activeAttrs = allAttrs.filter((a) => a.active !== false);
+    const requiredAttrs = activeAttrs.filter((a) => a.required);
 
     res.json({
       category: {
@@ -2041,24 +2138,37 @@ export function createApiRouter() {
         required: !!a.required,
         unit: a.unit,
         filterable: a.filterable,
-        variantAxis: a.variantAxis,
+        comparable: !!a.comparable,
+        variantAxis: !!a.variantAxis,
+        storeVisible: a.storeVisible !== false,
+        active: a.active !== false,
+        groupId: a.groupId,
+        order: a.order,
+        description: a.description,
+        placeholder: a.placeholder,
+        defaultValue: a.defaultValue,
       })),
       requiredAttributes: requiredAttrs.map((a) => ({
         key: a.key,
         label: a.label,
         fieldType: a.fieldType ?? 'text',
         values: a.values ?? [],
+        unit: a.unit,
+        placeholder: a.placeholder,
+        defaultValue: a.defaultValue,
+        description: a.description,
       })),
-      variantAxes: allAttrs.filter((a) => a.variantAxis).map((a) => ({
+      variantAxes: activeAttrs.filter((a) => a.variantAxis).map((a) => ({
         key: a.key,
         label: a.label,
         values: a.values ?? [],
       })),
-      filters: allAttrs.filter((a) => a.filterable).map((a) => ({
+      filters: activeAttrs.filter((a) => a.filterable).map((a) => ({
         key: a.key,
         label: a.label,
         fieldType: a.fieldType ?? 'text',
         values: a.values ?? [],
+        unit: a.unit,
       })),
     });
   });
@@ -2159,6 +2269,45 @@ export function createApiRouter() {
   });
 
   // --- Attribute endpoints (SECURITY-TEST-ATTRIBUTE) ---
+  const VALID_ATTR_FIELD_TYPES = new Set<NonNullable<AttributeDefinition['fieldType']>>([
+    'text',
+    'textarea',
+    'number',
+    'select',
+    'multiselect',
+    'boolean',
+    'color',
+    'date',
+    'url',
+    'file',
+    'image',
+  ]);
+
+  const normalizeAttributeKey = (raw: unknown): string => {
+    const cleaned = String(raw ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64);
+    return /^[A-Z0-9_]{1,64}$/.test(cleaned) ? cleaned : '';
+  };
+
+  const sanitizeAttributeValues = (raw: unknown): string[] => {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of raw) {
+      const cleaned = sanitizeText(String(item ?? ''), 120);
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        out.push(cleaned);
+        if (out.length >= 100) break;
+      }
+    }
+    return out;
+  };
 
   // GET /attributes — Liste tous les attributs uniques du catalogue
   router.get('/attributes', staffAuthGuard, requirePermissions('attribute.read'), (_req: AuthenticatedRequest, res) => {
@@ -2166,45 +2315,115 @@ export function createApiRouter() {
     for (const cat of dbStore.categories) {
       for (const attr of cat.attributes ?? []) {
         if (!seen.has(attr.key)) {
-          seen.set(attr.key, attr);
+          seen.set(attr.key, { ...attr, active: attr.active !== false });
         }
       }
     }
     res.json({ attributes: Array.from(seen.values()) });
   });
 
-  // POST /attributes — Ajouter un attribut à une catégorie
+  // POST /attributes — Ajouter un attribut à une ou plusieurs catégories
   router.post('/attributes', staffAuthGuard, requirePermissions('attribute.create'), (req: AuthenticatedRequest, res) => {
     const actor = req.staffUser!;
-    const categoryId = req.body?.categoryId as string;
-    const attr = req.body?.attribute as AttributeDefinition;
-    if (!categoryId || !attr?.key || !attr?.label) {
-      res.status(400).json({ error: 'categoryId, key et label requis.' });
+    const rawCategoryIds = Array.isArray(req.body?.categoryIds)
+      ? req.body.categoryIds
+      : req.body?.categoryId
+      ? [req.body.categoryId]
+      : [];
+    const categoryIds = Array.from(
+      new Set(
+        rawCategoryIds
+          .map((id: unknown) => sanitizeText(String(id ?? ''), 120))
+          .filter(Boolean),
+      ),
+    ) as string[];
+    const rawAttr = (req.body?.attribute ?? {}) as Partial<AttributeDefinition>;
+    const key = normalizeAttributeKey(rawAttr.key);
+    const label = sanitizeText(rawAttr.label ?? '', 150);
+
+    if (categoryIds.length === 0 || !key || !label) {
+      res.status(400).json({ error: 'Catégorie(s), code valide et nom requis.' });
       return;
     }
-    const cat = dbStore.categories.find((c) => c.id === categoryId);
-    if (!cat) {
+
+    const rawFieldType = rawAttr.fieldType ?? 'text';
+    if (!VALID_ATTR_FIELD_TYPES.has(rawFieldType as NonNullable<AttributeDefinition['fieldType']>)) {
+      res.status(400).json({ code: 'INVALID_FIELD_TYPE', error: 'Type d\'attribut invalide.' });
+      return;
+    }
+    const fieldType = rawFieldType as NonNullable<AttributeDefinition['fieldType']>;
+
+    const targetCategories = categoryIds
+      .map((id) => dbStore.categories.find((c) => c.id === id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+    if (targetCategories.length === 0) {
       res.status(404).json({ error: 'Catégorie introuvable.' });
       return;
     }
-    // Check duplicate key in category
-    if (cat.attributes?.some((a) => a.key === attr.key)) {
-      res.status(409).json({ code: 'ATTRIBUTE_ALREADY_LINKED', error: 'Cet attribut est déjà associé à cette catégorie.' });
+
+    const values = sanitizeAttributeValues(rawAttr.values);
+    const unit = rawAttr.unit ? sanitizeText(rawAttr.unit, 30) : undefined;
+    const groupId = rawAttr.groupId ? sanitizeText(rawAttr.groupId, 60) : undefined;
+    const description = rawAttr.description ? sanitizeText(rawAttr.description, 400) : undefined;
+    const placeholder = rawAttr.placeholder ? sanitizeText(rawAttr.placeholder, 160) : undefined;
+    const defaultValue = rawAttr.defaultValue ? sanitizeText(rawAttr.defaultValue, 200) : undefined;
+    const hasExplicitOrder = rawAttr.order !== undefined && Number.isFinite(Number(rawAttr.order));
+
+    const updatedCategories: typeof targetCategories = [];
+    const skippedCategoryIds: string[] = [];
+
+    for (const cat of targetCategories) {
+      if (cat.attributes?.some((a) => a.key === key)) {
+        skippedCategoryIds.push(cat.id);
+        continue;
+      }
+      const attrToAdd: AttributeDefinition = {
+        key,
+        label,
+        fieldType,
+        values: [...values],
+        filterable: Boolean(rawAttr.filterable),
+        required: Boolean(rawAttr.required),
+        comparable: Boolean(rawAttr.comparable),
+        variantAxis: Boolean(rawAttr.variantAxis),
+        storeVisible: rawAttr.storeVisible !== false,
+        active: rawAttr.active !== false,
+        order: hasExplicitOrder ? Math.max(0, Math.round(Number(rawAttr.order))) : (cat.attributes?.length ?? 0) + 1,
+        ...(unit ? { unit } : {}),
+        ...(groupId ? { groupId } : {}),
+        ...(description ? { description } : {}),
+        ...(placeholder ? { placeholder } : {}),
+        ...(defaultValue ? { defaultValue } : {}),
+      };
+      cat.attributes = [...(cat.attributes ?? []), attrToAdd];
+      cat.version = (cat.version ?? 1) + 1;
+      updatedCategories.push(cat);
+      dbStore.addAudit({
+        entityType: 'category',
+        entityId: cat.id,
+        action: 'attribute.add',
+        actorId: actor.id,
+        actorName: actor.name,
+        storeId: null,
+        summary: `Attribut "${attrToAdd.label}" ajouté à la catégorie ${cat.name}`,
+      });
+    }
+
+    if (updatedCategories.length === 0) {
+      res.status(409).json({
+        code: 'ATTRIBUTE_ALREADY_LINKED',
+        error: 'Cet attribut est déjà associé à la ou les catégories sélectionnées.',
+      });
       return;
     }
-    cat.attributes = [...(cat.attributes ?? []), attr];
-    cat.version = (cat.version ?? 1) + 1;
-    dbStore.addAudit({
-      entityType: 'category',
-      entityId: cat.id,
-      action: 'attribute.add',
-      actorId: actor.id,
-      actorName: actor.name,
-      storeId: null,
-      summary: `Attribut "${attr.label}" ajouté à la catégorie ${cat.name}`,
-    });
+
     dbStore.save();
-    res.status(201).json({ category: cat });
+    res.status(201).json({
+      category: updatedCategories[0],
+      categories: updatedCategories,
+      skippedCategoryIds,
+    });
   });
 
   // DELETE /attributes/:categoryId/:key — Retirer un attribut d'une catégorie
@@ -2275,16 +2494,20 @@ export function createApiRouter() {
       res.status(404).json({ error: 'Attribut introuvable.' });
       return;
     }
-    const value = req.body?.value as string;
-    if (!value?.trim()) {
+    const value = sanitizeText(req.body?.value ?? '', 120);
+    if (!value) {
       res.status(400).json({ error: 'Valeur requise.' });
       return;
     }
-    if (attr.values?.includes(value.trim())) {
+    if (attr.values?.includes(value)) {
       res.status(409).json({ code: 'ATTRIBUTE_OPTION_ALREADY_EXISTS', error: 'Cette valeur existe déjà.' });
       return;
     }
-    attr.values = [...(attr.values ?? []), value.trim()];
+    if ((attr.values?.length ?? 0) >= 100) {
+      res.status(400).json({ error: 'Nombre maximal de valeurs atteint (100).' });
+      return;
+    }
+    attr.values = [...(attr.values ?? []), value];
     cat.version = (cat.version ?? 1) + 1;
     dbStore.addAudit({
       entityType: 'category',
@@ -2293,7 +2516,7 @@ export function createApiRouter() {
       actorId: actor.id,
       actorName: actor.name,
       storeId: null,
-      summary: `Valeur "${value.trim()}" ajoutée à l'attribut ${attr.label}`,
+      summary: `Valeur "${value}" ajoutée à l'attribut ${attr.label}`,
     });
     dbStore.save();
     res.status(201).json({ category: cat });
@@ -2311,7 +2534,7 @@ export function createApiRouter() {
       res.status(404).json({ error: 'Attribut introuvable.' });
       return;
     }
-    const optionCode = req.params.optionCode;
+    const optionCode = sanitizeText(req.params.optionCode ?? '', 120);
     const idx = attr.values?.findIndex((v) => v === optionCode) ?? -1;
     if (idx === -1) {
       res.status(404).json({ error: 'Valeur introuvable.' });
@@ -2361,14 +2584,53 @@ export function createApiRouter() {
       return;
     }
     const body = req.body ?? {};
-    if (body.label) attr.label = String(body.label).trim().slice(0, 150);
-    if (body.values && Array.isArray(body.values)) attr.values = body.values.map((v: unknown) => String(v).trim()).filter(Boolean);
+    if (body.fieldType !== undefined) {
+      if (!VALID_ATTR_FIELD_TYPES.has(body.fieldType as NonNullable<AttributeDefinition['fieldType']>)) {
+        res.status(400).json({ code: 'INVALID_FIELD_TYPE', error: 'Type d\'attribut invalide.' });
+        return;
+      }
+      attr.fieldType = body.fieldType as NonNullable<AttributeDefinition['fieldType']>;
+    }
+    if (body.label !== undefined) {
+      const label = sanitizeText(body.label, 150);
+      if (!label) {
+        res.status(400).json({ error: 'Le nom de l\'attribut ne peut pas être vide.' });
+        return;
+      }
+      attr.label = label;
+    }
+    if (body.values !== undefined) {
+      attr.values = sanitizeAttributeValues(body.values);
+    }
     if (body.filterable !== undefined) attr.filterable = Boolean(body.filterable);
     if (body.required !== undefined) attr.required = Boolean(body.required);
-    if (body.unit !== undefined) attr.unit = body.unit || undefined;
     if (body.variantAxis !== undefined) attr.variantAxis = Boolean(body.variantAxis);
     if (body.comparable !== undefined) attr.comparable = Boolean(body.comparable);
-    if (body.fieldType) attr.fieldType = body.fieldType;
+    if (body.storeVisible !== undefined) attr.storeVisible = Boolean(body.storeVisible);
+    if (body.active !== undefined) attr.active = Boolean(body.active);
+    if (body.order !== undefined && Number.isFinite(Number(body.order))) {
+      attr.order = Math.max(0, Math.round(Number(body.order)));
+    }
+    if (body.unit !== undefined) {
+      const unit = sanitizeText(String(body.unit ?? ''), 30);
+      attr.unit = unit || undefined;
+    }
+    if (body.groupId !== undefined) {
+      const groupId = sanitizeText(String(body.groupId ?? ''), 60);
+      attr.groupId = groupId || undefined;
+    }
+    if (body.description !== undefined) {
+      const description = sanitizeText(String(body.description ?? ''), 400);
+      attr.description = description || undefined;
+    }
+    if (body.placeholder !== undefined) {
+      const placeholder = sanitizeText(String(body.placeholder ?? ''), 160);
+      attr.placeholder = placeholder || undefined;
+    }
+    if (body.defaultValue !== undefined) {
+      const defaultValue = sanitizeText(String(body.defaultValue ?? ''), 200);
+      attr.defaultValue = defaultValue || undefined;
+    }
     cat.version = (cat.version ?? 1) + 1;
     dbStore.addAudit({
       entityType: 'category',
@@ -2396,12 +2658,13 @@ export function createApiRouter() {
       res.status(404).json({ error: 'Attribut introuvable.' });
       return;
     }
-    const newKey = `${attr.key}_COPY_${Date.now().toString(36).toUpperCase()}`;
+    const newKey = normalizeAttributeKey(`${attr.key}_COPY_${Date.now().toString(36).toUpperCase()}`);
     const newAttr: AttributeDefinition = {
       ...attr,
       key: newKey,
-      label: `${attr.label} (copie)`,
+      label: sanitizeText(`${attr.label} (copie)`, 150),
       values: [...(attr.values ?? [])],
+      active: true,
     };
     cat.attributes = [...(cat.attributes ?? []), newAttr];
     cat.version = (cat.version ?? 1) + 1;
@@ -2425,7 +2688,7 @@ export function createApiRouter() {
     if (!cat) { res.status(404).json({ error: 'Catégorie introuvable.' }); return; }
     const attr = cat.attributes?.find((a) => a.key === req.params.key);
     if (!attr) { res.status(404).json({ error: 'Attribut introuvable.' }); return; }
-    // Reactivate by ensuring required/filterable flags are set
+    attr.active = true;
     cat.version = (cat.version ?? 1) + 1;
     dbStore.addAudit({ entityType: 'category', entityId: cat.id, action: 'attribute.activate', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Attribut "${attr.label}" activé` });
     dbStore.save();
@@ -2438,6 +2701,7 @@ export function createApiRouter() {
     if (!cat) { res.status(404).json({ error: 'Catégorie introuvable.' }); return; }
     const attr = cat.attributes?.find((a) => a.key === req.params.key);
     if (!attr) { res.status(404).json({ error: 'Attribut introuvable.' }); return; }
+    attr.active = false;
     cat.version = (cat.version ?? 1) + 1;
     dbStore.addAudit({ entityType: 'category', entityId: cat.id, action: 'attribute.deactivate', actorId: actor.id, actorName: actor.name, storeId: null, summary: `Attribut "${attr.label}" désactivé` });
     dbStore.save();

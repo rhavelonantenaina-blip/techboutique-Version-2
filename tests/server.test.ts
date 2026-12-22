@@ -148,13 +148,47 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     });
     assert.equal(superStoresOk.status, 200);
 
-    // 6. Multi-store marketplace order + idempotent payment confirmation
+    // 6. Anonymous orders rejected (401); authenticated multi-store order + idempotent payment
     const modaVar = dbStore.variants.find((v) => v.storeId === 'store-modastyle')!;
     const techVar = dbStore.variants.find((v) => v.storeId === 'store-technova')!;
 
-    const orderRes = await fetch(`${baseUrl}/public/orders`, {
+    const anonOrderRes = await fetch(`${baseUrl}/public/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idempotencyKey: 'test-order-anon-1',
+        customerName: 'Anonyme',
+        customerPhone: '+261340000009',
+        deliveryMethod: 'delivery',
+        deliveryAddress: 'Analakely',
+        items: [{ variantId: techVar.id, quantity: 1 }],
+      }),
+    });
+    assert.equal(anonOrderRes.status, 401);
+
+    const orderClientReg = await fetch(`${baseUrl}/client/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Rabe Test',
+        email: 'rabe.order.test@example.mg',
+        phone: '+261340000001',
+        password: 'RabeOrder2026!',
+      }),
+    });
+    assert.equal(orderClientReg.status, 201);
+    const orderClientData = (await orderClientReg.json()) as {
+      token: string;
+      account: { customerId: string };
+    };
+    const orderClientHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${orderClientData.token}`,
+    };
+
+    const orderRes = await fetch(`${baseUrl}/public/orders`, {
+      method: 'POST',
+      headers: orderClientHeaders,
       body: JSON.stringify({
         idempotencyKey: 'test-order-idem-1',
         customerName: 'Rabe Test',
@@ -173,7 +207,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
 
     const payRes = await fetch(`${baseUrl}/public/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: orderClientHeaders,
       body: JSON.stringify({
         orderId: orderData.order.id,
         idempotencyKey: 'test-pay-idem-1',
@@ -188,7 +222,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     // Duplicate idempotency key returns 200 deduplicated without double charge
     const payDup = await fetch(`${baseUrl}/public/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: orderClientHeaders,
       body: JSON.stringify({
         orderId: orderData.order.id,
         idempotencyKey: 'test-pay-idem-1',
@@ -307,10 +341,41 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
       });
     }
 
+    // B2B RFQ requires an authenticated client account
+    const anonB2bRes = await fetch(`${baseUrl}/public/b2b/quotes`);
+    assert.equal(anonB2bRes.status, 401);
+    const anonPostRes = await fetch(`${baseUrl}/public/b2b/quotes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        companyOrName: 'Anon Corp',
+        contact: 'anon@test.mg',
+        specifications: 'Test anonyme refusé.',
+      }),
+    });
+    assert.equal(anonPostRes.status, 401);
+
+    const b2bClientRes = await fetch(`${baseUrl}/client/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test Corp Madagascar',
+        email: `b2b-${Date.now()}@testcorp.mg`,
+        phone: '+261341112233',
+        password: 'TestCorp2026!',
+      }),
+    });
+    assert.equal(b2bClientRes.status, 201);
+    const b2bClientData = (await b2bClientRes.json()) as { token: string };
+    const b2bHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${b2bClientData.token}`,
+    };
+
     // B2B RFQ -> reply -> 1-click conversion to B2B order
     const rfqRes = await fetch(`${baseUrl}/public/b2b/quotes`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: b2bHeaders,
       body: JSON.stringify({
         companyOrName: 'Test Corp Madagascar',
         contact: 'achats@testcorp.mg',
@@ -321,15 +386,18 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
         desiredLeadTimeDays: 4,
         deliveryLocation: 'Antananarivo',
         frequency: 'mensuelle',
+        nif: '4001234567',
+        stat: '46511 11 2020 0 01234',
       }),
     });
     assert.equal(rfqRes.status, 201);
-    const rfqData = (await rfqRes.json()) as { rfq: { id: string; offers: { id: string }[] } };
+    const rfqData = (await rfqRes.json()) as { rfq: { id: string; nif?: string; offers: { id: string }[] } };
     assert.ok(rfqData.rfq.offers.length >= 1);
+    assert.equal(rfqData.rfq.nif, '4001234567');
 
     const msgRes = await fetch(`${baseUrl}/public/b2b/quotes/${rfqData.rfq.id}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: b2bHeaders,
       body: JSON.stringify({
         senderRole: 'buyer',
         senderName: 'Test Corp Madagascar',
@@ -342,7 +410,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
       `${baseUrl}/public/b2b/quotes/${rfqData.rfq.id}/accept/${rfqData.rfq.offers[0].id}`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: b2bHeaders,
         body: JSON.stringify({
           customerName: 'Test Corp Madagascar',
           customerPhone: '+261341112233',
@@ -507,7 +575,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     // 9. Public order lookup masks customer PII & ignores spoofed customerId (IDOR prevention)
     const spoofedOrderRes = await fetch(`${baseUrl}/public/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: orderClientHeaders,
       body: JSON.stringify({
         idempotencyKey: 'test-idor-order-1',
         customerId: 'cust-001',
@@ -522,7 +590,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
     const spoofedOrderData = (await spoofedOrderRes.json()) as {
       order: { id: string; orderNumber: string; customerId: string };
     };
-    assert.equal(spoofedOrderData.order.customerId, 'cust-guest');
+    assert.equal(spoofedOrderData.order.customerId, orderClientData.account.customerId);
 
     const maskedLookupRes = await fetch(`${baseUrl}/public/orders/lookup/${spoofedOrderData.order.orderNumber}`);
     assert.equal(maskedLookupRes.status, 200);
@@ -744,7 +812,10 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
 
     const loyPayRes = await fetch(`${baseUrl}/public/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regClientJson.token}`,
+      },
       body: JSON.stringify({
         orderId: loyOrderJson.order.id,
         idempotencyKey: 'test-loyalty-pay-1',
@@ -783,7 +854,7 @@ test('Sync API health, snapshot counts, RBAC guards, CSRF protection, and order/
       dbStore.variants.find((v) => v.storeId === 'store-technova' && (v.promoPrice ?? v.price) < 750000) ?? techVar;
     const carOrderRes = await fetch(`${baseUrl}/public/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: orderClientHeaders,
       body: JSON.stringify({
         idempotencyKey: 'test-car-vehicle-order-1',
         customerName: 'Rabe Voiture',

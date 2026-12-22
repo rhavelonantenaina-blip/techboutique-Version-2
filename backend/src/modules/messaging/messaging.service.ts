@@ -159,4 +159,8 @@ export class MessagingService {
       unread: this.storeRepository.unreadMessengerCount({ type: 'staff', id: actor.id }),
     };
   }
+
+  clientContacts(request: AuthenticatedRequest) {
+    return { clients: this.storeRepository.listMessengerClientContacts(request.staffUser!) };
+  }
 }

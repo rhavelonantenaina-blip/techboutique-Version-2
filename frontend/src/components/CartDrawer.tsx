@@ -8,7 +8,11 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Eye,
+  EyeOff,
   FileText,
+  Lock,
+  LogIn,
   MapPin,
   Minus,
   Plus,
@@ -20,6 +24,8 @@ import {
   Store as StoreIcon,
   Tag,
   Trash2,
+  UserCheck,
+  UserPlus,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -50,7 +56,7 @@ import type {
   Store,
 } from '../../../shared/types.ts';
 import { useOnlineStatus } from '../hooks/useOnlineStatus.ts';
-import { apiRequest } from '../lib/api.ts';
+import { apiRequest, setClientAuthToken } from '../lib/api.ts';
 import { PrintableInvoiceModal } from './PrintableInvoiceModal.tsx';
 
 export interface CartItem {
@@ -73,6 +79,7 @@ interface CartDrawerProps {
   onRemove: (variantId: string) => void;
   onClearCart: () => void;
   onOrderCompleted: (order: Order) => void;
+  onClientAuthChanged?: (account: PublicClientAccount, customer: Customer | null) => void;
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
@@ -88,6 +95,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onRemove,
   onClearCart,
   onOrderCompleted,
+  onClientAuthChanged,
 }) => {
   const detectedOnline = useOnlineStatus();
   const isOnline = isOnlineProp ?? detectedOnline;
@@ -134,6 +142,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [refreshStatusMsg, setRefreshStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Inline client authentication gate (required to place an order)
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const [authIdentifier, setAuthIdentifier] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   // Manual Mobile Money verification state
   const [mmOperator, setMmOperator] = useState<Exclude<PayMethod, 'CARD'>>('MVOLA');
@@ -336,8 +355,67 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   }
 
+  async function handleInlineLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isOnline) {
+      setAuthError('Connexion internet requise pour vous connecter.');
+      return;
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const res = await apiRequest<{ account: PublicClientAccount; token: string }>('/client/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: authIdentifier.trim(), password: authPassword }),
+      });
+      setClientAuthToken(res.token);
+      const me = await apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me');
+      setAuthPassword('');
+      setError(null);
+      onClientAuthChanged?.(me.account, me.customer);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Identifiants invalides.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleInlineRegister(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isOnline) {
+      setAuthError('Connexion internet requise pour créer un compte.');
+      return;
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const res = await apiRequest<{ account: PublicClientAccount; token: string }>('/client/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: regName.trim(),
+          email: regEmail.trim() || undefined,
+          phone: regPhone.trim() || undefined,
+          password: authPassword,
+        }),
+      });
+      setClientAuthToken(res.token);
+      const me = await apiRequest<{ account: PublicClientAccount; customer: Customer | null }>('/client/auth/me');
+      setAuthPassword('');
+      setError(null);
+      onClientAuthChanged?.(me.account, me.customer);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Erreur lors de la création du compte.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
   async function handleCreateOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (!clientAccount) {
+      setError('Veuillez créer un compte ou vous connecter pour passer commande.');
+      return;
+    }
     if (!isOnline) {
       setError('Vous êtes actuellement hors-ligne. Impossible de passer commande sans connexion internet.');
       return;
@@ -1161,7 +1239,216 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 )}
               </div>
 
+              {!clientAccount ? (
+                <div
+                  data-testid="cart-auth-gate"
+                  className="space-y-4 border-t border-[#E2E8F0] pt-5 dark:border-slate-800"
+                >
+                  <div className="rounded-[16px] border border-[#BFDBFE] bg-[#EFF6FF] p-4 dark:border-blue-900/60 dark:bg-blue-950/40">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white">
+                        <Lock className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <h3 className="text-sm font-bold text-[#0A2540] dark:text-white">
+                          Compte client requis pour commander
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                          Connectez-vous ou créez un compte pour valider votre commande de{' '}
+                          <strong className="tabular-nums text-[#0A2540] dark:text-white">
+                            {formatAriary(pricing.totalAmount)}
+                          </strong>
+                          , suivre la livraison et accéder à vos factures. Votre panier est conservé.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                    <button
+                      type="button"
+                      data-testid="cart-auth-tab-login"
+                      onClick={() => {
+                        setAuthTab('login');
+                        setAuthError(null);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                        authTab === 'login'
+                          ? 'bg-white text-[#2563EB] shadow-sm dark:bg-slate-900 dark:text-blue-400'
+                          : 'text-slate-600 hover:text-[#0A2540] dark:text-slate-300'
+                      }`}
+                    >
+                      <LogIn className="h-3.5 w-3.5" />
+                      Se connecter
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="cart-auth-tab-register"
+                      onClick={() => {
+                        setAuthTab('register');
+                        setAuthError(null);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                        authTab === 'register'
+                          ? 'bg-white text-[#2563EB] shadow-sm dark:bg-slate-900 dark:text-blue-400'
+                          : 'text-slate-600 hover:text-[#0A2540] dark:text-slate-300'
+                      }`}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Créer un compte
+                    </button>
+                  </div>
+
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#EF4444]/40 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626] dark:bg-red-950/60 dark:text-red-200"
+                    >
+                      {authError}
+                    </div>
+                  )}
+
+                  {authTab === 'login' ? (
+                    <form onSubmit={handleInlineLogin} className="space-y-3" data-testid="cart-login-form">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200">
+                          Email ou téléphone *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="username"
+                          value={authIdentifier}
+                          onChange={(e) => setAuthIdentifier(e.target.value)}
+                          placeholder="ex : client@exemple.mg ou 034..."
+                          className="w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200">
+                          Mot de passe *
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showAuthPassword ? 'text' : 'password'}
+                            required
+                            autoComplete="current-password"
+                            value={authPassword}
+                            onChange={(e) => setAuthPassword(e.target.value)}
+                            placeholder="Votre mot de passe"
+                            className="w-full rounded-[12px] border border-[#E2E8F0] bg-white py-2.5 pr-10 pl-3 text-sm text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAuthPassword((v) => !v)}
+                            aria-label={showAuthPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                            className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          >
+                            {showAuthPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={authLoading || !isOnline}
+                        className="tb-active-btn flex w-full items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <LogIn className="h-4 w-4" />
+                        {authLoading ? 'Connexion...' : 'Se connecter et continuer'}
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleInlineRegister} className="space-y-3" data-testid="cart-register-form">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200">
+                          Nom complet *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={regName}
+                          onChange={(e) => setRegName(e.target.value)}
+                          placeholder="Votre nom et prénom"
+                          className="w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200">
+                            Email
+                          </label>
+                          <input
+                            type="email"
+                            autoComplete="email"
+                            value={regEmail}
+                            onChange={(e) => setRegEmail(e.target.value)}
+                            placeholder="nom@exemple.mg"
+                            className="w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200">
+                            Téléphone *
+                          </label>
+                          <input
+                            type="tel"
+                            required={!regEmail.trim()}
+                            autoComplete="tel"
+                            value={regPhone}
+                            onChange={(e) => setRegPhone(e.target.value)}
+                            placeholder="+261 34 00 000 00"
+                            className="w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3 py-2.5 text-sm text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#0A2540] dark:text-slate-200">
+                          Mot de passe *
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showAuthPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            autoComplete="new-password"
+                            value={authPassword}
+                            onChange={(e) => setAuthPassword(e.target.value)}
+                            placeholder="8 caractères minimum (majuscule, chiffre)"
+                            className="w-full rounded-[12px] border border-[#E2E8F0] bg-white py-2.5 pr-10 pl-3 text-sm text-[#0A2540] focus:border-[#2563EB] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAuthPassword((v) => !v)}
+                            aria-label={showAuthPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                            className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          >
+                            {showAuthPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={authLoading || !isOnline}
+                        className="tb-active-btn flex w-full items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        {authLoading ? 'Création du compte...' : 'Créer mon compte et continuer'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : (
               <form onSubmit={handleCreateOrder} className="space-y-3 border-t border-[#E2E8F0] pt-4">
+                <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <UserCheck className="h-4 w-4 shrink-0" />
+                    Compte vérifié : {clientAccount.name}
+                  </span>
+                  <span className="truncate pl-2 text-[11px] opacity-80">
+                    {clientAccount.email || clientAccount.phone}
+                  </span>
+                </div>
                 <h3 className="text-sm font-bold text-[#0A2540]">Identification & remise</h3>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
@@ -1440,6 +1727,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       : 'Passer au paiement'}
                 </button>
               </form>
+              )}
             </div>
           )}
         </div>

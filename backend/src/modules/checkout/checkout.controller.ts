@@ -21,12 +21,24 @@ export class CheckoutController {
   @Post('orders')
   createOrder(@Body() body: CreateOrderDto, @Req() request: Request, @Res() response: Response): void {
     const authorization = request.headers.authorization;
-    const token = authorization?.startsWith('Bearer ')
-      ? authorization.slice(7).trim()
-      : parseCookies(request.headers.cookie).tb_client_session;
+    const cookies = parseCookies(request.headers.cookie);
+    const hasBearer = Boolean(authorization?.startsWith('Bearer '));
+    const token = hasBearer ? authorization!.slice(7).trim() : cookies.tb_client_session;
+    if (!token) {
+      response.status(401).json({ error: 'Créez un compte ou connectez-vous pour passer commande.' });
+      return;
+    }
+    if (!hasBearer) {
+      const csrfHeader = request.headers['x-csrf-token'];
+      if (!cookies.tb_csrf || typeof csrfHeader !== 'string' || csrfHeader !== cookies.tb_csrf) {
+        response.status(403).json({ error: 'Jeton CSRF invalide ou manquant.' });
+        return;
+      }
+    }
     const result = this.checkoutService.createOrder(body, token);
     if (!result.ok) {
-      response.status(400).json({ error: result.error });
+      const status = 'status' in result && result.status ? result.status : 400;
+      response.status(status).json({ error: result.error });
       return;
     }
     response.status(result.deduplicated ? 200 : 201).json(result);

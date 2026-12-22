@@ -173,9 +173,55 @@ test('ST-PAY-005: HTTP Mobile Money manual verification flow and legacy adapter 
     const adminAuth = (await adminLogin.json()) as { token: string };
 
     const variant = findAvailableVariant(dbStore, 'store-technova');
-    const orderRes = await fetch(`${baseUrl}/public/orders`, {
+
+    // Anonymous order placement must be rejected with 401
+    const anonOrderRes = await fetch(`${baseUrl}/public/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idempotencyKey: 'http-anon-order-1',
+        customerName: 'Anonyme',
+        customerPhone: '+261340000000',
+        deliveryMethod: 'pickup',
+        items: [{ variantId: variant.id, quantity: 1 }],
+      }),
+    });
+    assert.equal(anonOrderRes.status, 401);
+
+    // Register a client account for authenticated ordering
+    const clientReg = await fetch(`${baseUrl}/client/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test Client MM',
+        email: 'client-mm-test@example.mg',
+        phone: '+261341234567',
+        password: 'ClientPass2026!',
+      }),
+    });
+    assert.equal(clientReg.status, 201);
+    const clientAuth = (await clientReg.json()) as { token: string };
+    const clientHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${clientAuth.token}`,
+    };
+
+    const otherClientReg = await fetch(`${baseUrl}/client/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Autre Client',
+        email: 'other-mm-test@example.mg',
+        phone: '+261341112233',
+        password: 'OtherPass2026!',
+      }),
+    });
+    assert.equal(otherClientReg.status, 201);
+    const otherClientAuth = (await otherClientReg.json()) as { token: string };
+
+    const orderRes = await fetch(`${baseUrl}/public/orders`, {
+      method: 'POST',
+      headers: clientHeaders,
       body: JSON.stringify({
         idempotencyKey: 'http-mm-order-1',
         customerName: 'Test Client MM',
@@ -187,10 +233,25 @@ test('ST-PAY-005: HTTP Mobile Money manual verification flow and legacy adapter 
     assert.equal(orderRes.status, 201);
     const { order } = (await orderRes.json()) as { order: { id: string; totalAmount: number } };
 
+    // Anonymous and cross-account payment declarations must be rejected
+    const anonMmRes = await fetch(`${baseUrl}/public/payments/mobile-money`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: order.id, operator: 'MVOLA', reference: 'ANON-1' }),
+    });
+    assert.equal(anonMmRes.status, 401);
+
+    const crossMmRes = await fetch(`${baseUrl}/public/payments/mobile-money`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${otherClientAuth.token}` },
+      body: JSON.stringify({ orderId: order.id, operator: 'MVOLA', reference: 'CROSS-1' }),
+    });
+    assert.equal(crossMmRes.status, 403);
+
     // Missing required fields must fail 400
     const badRes = await fetch(`${baseUrl}/public/payments/mobile-money`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: clientHeaders,
       body: JSON.stringify({ orderId: order.id, operator: 'MVOLA', reference: '' }),
     });
     assert.equal(badRes.status, 400);
@@ -198,7 +259,7 @@ test('ST-PAY-005: HTTP Mobile Money manual verification flow and legacy adapter 
     // Valid declaration with tampered amount -> server enforces order.totalAmount and keeps pending
     const mmRes = await fetch(`${baseUrl}/public/payments/mobile-money`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: clientHeaders,
       body: JSON.stringify({
         orderId: order.id,
         operator: 'ORANGE_MONEY',
@@ -253,7 +314,7 @@ test('ST-PAY-005: HTTP Mobile Money manual verification flow and legacy adapter 
     // Test POST /public/payments manual branch also derives amount server-side and returns pendingVerification
     const orderRes2 = await fetch(`${baseUrl}/public/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: clientHeaders,
       body: JSON.stringify({
         idempotencyKey: 'http-mm-order-2',
         customerName: 'Test Client MM 2',
@@ -266,7 +327,7 @@ test('ST-PAY-005: HTTP Mobile Money manual verification flow and legacy adapter 
     const { order: order2 } = (await orderRes2.json()) as { order: { id: string; totalAmount: number } };
     const manualFallbackRes = await fetch(`${baseUrl}/public/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: clientHeaders,
       body: JSON.stringify({
         orderId: order2.id,
         method: 'mobile_money',

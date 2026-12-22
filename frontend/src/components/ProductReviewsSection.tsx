@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
   Loader2,
   Lock,
   MessageSquare,
+  Pencil,
   ShieldCheck,
   Star,
   ThumbsUp,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { Product, ProductReview, PublicClientAccount } from '../../../shared/types.ts';
@@ -23,6 +26,8 @@ interface ProductReviewsSectionProps {
   hasPurchased: boolean;
   alreadyReviewed: boolean;
   onReviewSubmitted: (review: ProductReview) => void;
+  onReviewUpdated?: (review: ProductReview) => void;
+  onReviewDeleted?: (reviewId: string) => void;
   onHelpfulUpdated: (reviewId: string, helpfulCount: number, hasVotedHelpful: boolean) => void;
   onOpenAccount: () => void;
 }
@@ -130,6 +135,8 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
   hasPurchased,
   alreadyReviewed,
   onReviewSubmitted,
+  onReviewUpdated,
+  onReviewDeleted,
   onHelpfulUpdated,
   onOpenAccount,
 }) => {
@@ -149,6 +156,15 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
   const [sortBy, setSortBy] = useState<'recent' | 'helpful' | 'highest' | 'lowest'>('recent');
   const [votingReviewId, setVotingReviewId] = useState<string | null>(null);
   const [voteNotice, setVoteNotice] = useState<string | null>(null);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [editRating, setEditRating] = useState<number>(5);
+  const [editHoverRating, setEditHoverRating] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editComment, setEditComment] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [lightboxPhotos, setLightboxPhotos] = useState<LightboxPhoto[]>([]);
   const [lightboxIndex, setLightboxIndex] = useState<number>(0);
@@ -160,7 +176,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
     const avg =
       count > 0
         ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1))
-        : Number((product.rating ?? 0).toFixed(1));
+        : 0;
     const verifiedCount = reviews.filter((r) => r.verifiedPurchase).length;
     const photoReviewsCount = reviews.filter((r) => (r.photos?.length ?? 0) > 0).length;
 
@@ -171,7 +187,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
     });
 
     return { count, avg, verifiedCount, photoReviewsCount, distribution };
-  }, [reviews, product.rating]);
+  }, [reviews]);
 
   const galleryPhotos = useMemo<LightboxPhoto[]>(() => {
     const items: LightboxPhoto[] = [];
@@ -334,6 +350,57 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
       setVoteNotice('Impossible d’enregistrer votre vote pour le moment.');
     } finally {
       setVotingReviewId(null);
+    }
+  }
+
+  function startEditReview(rev: ProductReview) {
+    setEditingReviewId(rev.id);
+    setEditRating(rev.rating);
+    setEditHoverRating(null);
+    setEditTitle(rev.title);
+    setEditComment(rev.comment);
+    setEditError(null);
+    setConfirmDeleteId(null);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent, rev: ProductReview) {
+    e.preventDefault();
+    setEditError(null);
+    setEditSaving(true);
+    try {
+      const res = await apiRequest<{ review: ProductReview }>(
+        `/client/products/${product.id}/reviews/${rev.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            rating: editRating,
+            title: editTitle,
+            comment: editComment,
+            photos: rev.photos ?? [],
+          }),
+        },
+      );
+      onReviewUpdated?.(res.review);
+      setEditingReviewId(null);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Impossible de modifier cet avis.');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  async function handleDeleteReview(revId: string) {
+    setDeletingId(revId);
+    setVoteNotice(null);
+    try {
+      await apiRequest(`/client/products/${product.id}/reviews/${revId}`, { method: 'DELETE' });
+      setConfirmDeleteId(null);
+      if (editingReviewId === revId) setEditingReviewId(null);
+      onReviewDeleted?.(revId);
+    } catch (err) {
+      setVoteNotice(err instanceof Error ? err.message : 'Impossible de supprimer cet avis.');
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -552,79 +619,203 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                   createdAt: rev.createdAt,
                 }));
 
+                const isEditing = editingReviewId === rev.id;
+                const editActiveStar = editHoverRating ?? editRating;
                 return (
                   <article
                     key={rev.id}
                     className="rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:p-5 transition-colors hover:border-[#BFDBFE]"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <StarRatingRow value={rev.rating} sizeClass="h-3.5 w-3.5" />
-                          <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                            {rev.rating}/5
+                    {isEditing ? (
+                      <form onSubmit={(e) => void handleSaveEdit(e, rev)} className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#0A2540]">
+                            Modifier votre avis ({editActiveStar}/5 — {RATING_LABELS[editActiveStar]})
                           </span>
-                        </div>
-                        <h3 className="text-sm font-bold text-[#0A2540]">{rev.title}</h3>
-                      </div>
-                      {rev.verifiedPurchase && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] px-2.5 py-1 text-[11px] font-bold text-[#15803D]">
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          Achat vérifié
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-slate-600">
-                      {rev.comment}
-                    </p>
-
-                    {validPhotos.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {validPhotos.map((src, idx) => (
                           <button
-                            key={`${rev.id}-photo-${idx}`}
                             type="button"
-                            onClick={() => openLightbox(revLightboxItems, idx)}
-                            className="group relative h-20 w-20 overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] transition-all hover:border-[#2563EB] sm:h-24 sm:w-24"
-                            aria-label={`Agrandir la photo ${idx + 1} de l'avis de ${rev.authorName}`}
+                            onClick={() => setEditingReviewId(null)}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                            aria-label="Annuler la modification"
                           >
-                            <img
-                              src={src}
-                              alt={`Photo ${idx + 1} — ${rev.title}`}
-                              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                              loading="lazy"
-                            />
+                            <X className="h-4 w-4" />
                           </button>
-                        ))}
-                      </div>
+                        </div>
+                        <div className="flex items-center gap-1" role="radiogroup" aria-label="Modifier la note">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              role="radio"
+                              aria-checked={editRating === star}
+                              onMouseEnter={() => setEditHoverRating(star)}
+                              onMouseLeave={() => setEditHoverRating(null)}
+                              onClick={() => setEditRating(star)}
+                              className="rounded-lg p-0.5 transition-transform hover:scale-110"
+                            >
+                              <Star
+                                className={`h-6 w-6 ${
+                                  star <= editActiveStar ? 'fill-[#FACC15] text-[#FACC15]' : 'text-slate-300'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          maxLength={120}
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0A2540] outline-none focus:border-[#2563EB]"
+                        />
+                        <textarea
+                          rows={3}
+                          required
+                          maxLength={1500}
+                          value={editComment}
+                          onChange={(e) => setEditComment(e.target.value)}
+                          className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0A2540] outline-none focus:border-[#2563EB]"
+                        />
+                        {editError && (
+                          <p className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-[#DC2626]">
+                            {editError}
+                          </p>
+                        )}
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingReviewId(null)}
+                            className="rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            Annuler
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={editSaving}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {editSaving ? 'Enregistrement...' : 'Enregistrer'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StarRatingRow value={rev.rating} sizeClass="h-3.5 w-3.5" />
+                              <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                                {rev.rating}/5
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-bold text-[#0A2540]">{rev.title}</h3>
+                          </div>
+                          {rev.verifiedPurchase && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] px-2.5 py-1 text-[11px] font-bold text-[#15803D]">
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Achat vérifié
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-slate-600">
+                          {rev.comment}
+                        </p>
+
+                        {validPhotos.length > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {validPhotos.map((src, idx) => (
+                              <button
+                                key={`${rev.id}-photo-${idx}`}
+                                type="button"
+                                onClick={() => openLightbox(revLightboxItems, idx)}
+                                className="group relative h-20 w-20 overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] transition-all hover:border-[#2563EB] sm:h-24 sm:w-24"
+                                aria-label={`Agrandir la photo ${idx + 1} de l'avis de ${rev.authorName}`}
+                              >
+                                <img
+                                  src={src}
+                                  alt={`Photo ${idx + 1} — ${rev.title}`}
+                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                  loading="lazy"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                          <p className="text-[11px] text-slate-500">
+                            Par <strong className="text-[#0A2540]">{rev.authorName}</strong> ·{' '}
+                            {new Date(rev.createdAt).toLocaleDateString('fr-FR', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                            {rev.updatedAt && <span className="ml-1 text-slate-400">(modifié)</span>}
+                          </p>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {rev.isOwner && (
+                              confirmDeleteId === rev.id ? (
+                                <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px]">
+                                  <span className="font-medium text-red-700">Supprimer ?</span>
+                                  <button
+                                    type="button"
+                                    disabled={deletingId === rev.id}
+                                    onClick={() => void handleDeleteReview(rev.id)}
+                                    className="font-bold text-red-700 underline disabled:opacity-50"
+                                  >
+                                    {deletingId === rev.id ? '...' : 'Oui'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="font-semibold text-slate-600 hover:text-slate-900"
+                                  >
+                                    Non
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditReview(rev)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-[#F8FAFC] hover:text-[#2563EB]"
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                    Modifier
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(rev.id)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-[#DC2626]"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    Supprimer
+                                  </button>
+                                </>
+                              )
+                            )}
+                            <button
+                              type="button"
+                              disabled={votingReviewId === rev.id}
+                              onClick={() => void handleToggleHelpful(rev)}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+                                rev.hasVotedHelpful
+                                  ? 'border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8]'
+                                  : 'border-[#E2E8F0] bg-white text-slate-600 hover:bg-[#F8FAFC]'
+                              }`}
+                            >
+                              <ThumbsUp className={`h-3 w-3 ${rev.hasVotedHelpful ? 'fill-current' : ''}`} />
+                              Utile
+                              <span className="tabular-nums">({rev.helpfulCount ?? 0})</span>
+                            </button>
+                          </div>
+                        </div>
+                      </>
                     )}
-
-                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                      <p className="text-[11px] text-slate-500">
-                        Par <strong className="text-[#0A2540]">{rev.authorName}</strong> ·{' '}
-                        {new Date(rev.createdAt).toLocaleDateString('fr-FR', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </p>
-
-                      <button
-                        type="button"
-                        disabled={votingReviewId === rev.id}
-                        onClick={() => void handleToggleHelpful(rev)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
-                          rev.hasVotedHelpful
-                            ? 'border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8]'
-                            : 'border-[#E2E8F0] bg-white text-slate-600 hover:bg-[#F8FAFC]'
-                        }`}
-                      >
-                        <ThumbsUp className={`h-3 w-3 ${rev.hasVotedHelpful ? 'fill-current' : ''}`} />
-                        Utile
-                        <span className="tabular-nums">({rev.helpfulCount ?? 0})</span>
-                      </button>
-                    </div>
                   </article>
                 );
               })}

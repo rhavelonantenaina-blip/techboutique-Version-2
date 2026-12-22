@@ -867,6 +867,15 @@ export default function App() {
             clientAccount={clientAccount}
             initialProductId={route.productId}
             onNavigate={navigate}
+            onClientAuthChanged={(acc, cust) => {
+              setClientAccount(acc);
+              setClientCustomer(cust);
+              if (acc) {
+                setFavoriteProductIds(acc.favoriteProductIds);
+                setFavoriteStoreIds(acc.favoriteStoreIds);
+              }
+              setNotificationsRefreshKey((k) => k + 1);
+            }}
             onOrderConverted={(order) => {
               setRecentOrders((prev) => [order, ...prev]);
               setNotificationsRefreshKey((k) => k + 1);
@@ -1221,6 +1230,14 @@ export default function App() {
             }
             window.dispatchEvent(new CustomEvent('tb-notifications-updated'));
             void refreshSnapshot(true);
+          }}
+          onClientAuthChanged={(account, customer) => {
+            setClientAccount(account);
+            setClientCustomer(customer);
+            setFavoriteProductIds(account.favoriteProductIds);
+            setFavoriteStoreIds(account.favoriteStoreIds);
+            setNotificationsRefreshKey((k) => k + 1);
+            window.dispatchEvent(new CustomEvent('tb-notifications-updated'));
           }}
         />
       )}

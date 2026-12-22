@@ -228,4 +228,8 @@ export class StoreRepository {
   unreadMessengerCount(actor: Parameters<typeof dbStore.unreadMessengerCount>[0]) {
     return dbStore.unreadMessengerCount(actor);
   }
+
+  listMessengerClientContacts(actor: Parameters<typeof dbStore.listMessengerClientContacts>[0]) {
+    return dbStore.listMessengerClientContacts(actor);
+  }
 }

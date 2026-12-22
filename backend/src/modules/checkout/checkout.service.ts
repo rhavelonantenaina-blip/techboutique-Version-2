@@ -24,6 +24,13 @@ export class CheckoutService {
     const client = payload?.role === 'CLIENT'
       ? this.storeRepository.resolveClientSession(payload.userId, payload.sessionId)
       : null;
+    if (!client) {
+      return {
+        ok: false as const,
+        status: 401 as const,
+        error: 'Créez un compte ou connectez-vous pour passer commande.',
+      };
+    }
     const deliveryMethod: DeliveryMethod = input.deliveryMethod === 'pickup' || input.deliveryMethod === 'click_collect'
       ? input.deliveryMethod
       : 'delivery';
@@ -31,10 +38,10 @@ export class CheckoutService {
       this.storeRepository.createOrder({
         idempotencyKey: String(input.idempotencyKey ?? crypto.randomUUID()).trim().slice(0, 120),
         cartSessionKey: input.cartSessionKey ? String(input.cartSessionKey).trim().slice(0, 120) : undefined,
-        customerId: client?.customerId,
-        customerName: String(input.customerName ?? '').trim().slice(0, 140),
-        customerPhone: String(input.customerPhone ?? '').trim().slice(0, 50),
-        customerEmail: input.customerEmail ? String(input.customerEmail).trim().slice(0, 160) : undefined,
+        customerId: client.customerId,
+        customerName: String(input.customerName || client.name).trim().slice(0, 140),
+        customerPhone: String(input.customerPhone || client.phone).trim().slice(0, 50),
+        customerEmail: String(input.customerEmail || client.email).trim().slice(0, 160) || undefined,
         deliveryMethod,
         deliveryVehicle: input.deliveryVehicle === 'voiture' || input.deliveryVehicle === 'moto' ? input.deliveryVehicle : undefined,
         deliveryAddress: String(input.deliveryAddress ?? '').trim().slice(0, 300),

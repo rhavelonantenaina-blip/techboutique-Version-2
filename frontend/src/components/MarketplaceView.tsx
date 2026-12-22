@@ -311,21 +311,121 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   );
 
   const catalogPriceBounds = useMemo(() => {
-    const allItems = searchCatalog(snapshot, {
+    const contextItems = searchCatalog(snapshot, {
+      query: debouncedQuery,
+      categorySlug: categorySlug || undefined,
+      storeSlug: storeSlug || undefined,
+      city: city || undefined,
+      fastDeliveryOnly,
+      seasonalTag: seasonalTag || undefined,
+      brand: brand || undefined,
+      inStockOnly,
+      promoOnly,
+      newOnly,
+      minRating: minRating ? Number(minRating) : undefined,
+      color: color || undefined,
+      size: size || undefined,
+      storage: storage || undefined,
+      ram: ram || undefined,
+      productType: (productType as ProductType) || undefined,
+      attributeKey: attributeFilter?.key,
+      attributeValue: attributeFilter?.value,
       page: 1,
       pageSize: 250,
       hideOutOfStock: snapshot.settings.hideOutOfStock,
     }).items;
-    if (allItems.length === 0) return { min: 0, max: 500000 };
-    const prices = allItems.map((i) => i.minPrice);
+    const pool =
+      contextItems.length > 0
+        ? contextItems
+        : searchCatalog(snapshot, {
+            page: 1,
+            pageSize: 250,
+            hideOutOfStock: snapshot.settings.hideOutOfStock,
+          }).items;
+    if (pool.length === 0) return { min: 0, max: 500000, step: 5000, histogram: [] as number[] };
+    const prices = pool.map((i) => i.minPrice);
     const rawMin = Math.min(...prices);
     const rawMax = Math.max(...prices);
-    const step = 5000;
-    return {
-      min: Math.max(0, Math.floor(rawMin / step) * step),
-      max: Math.max(step, Math.ceil(rawMax / step) * step),
-    };
-  }, [snapshot]);
+    const rawSpan = Math.max(10000, rawMax - rawMin);
+    const step =
+      rawSpan > 10_000_000
+        ? 50000
+        : rawSpan > 3_000_000
+          ? 25000
+          : rawSpan > 1_000_000
+            ? 10000
+            : rawSpan <= 100_000
+              ? 1000
+              : 5000;
+    const min = Math.max(0, Math.floor(rawMin / step) * step);
+    const max = Math.max(min + step, Math.ceil(rawMax / step) * step);
+    const bins = 16;
+    const histogram = new Array<number>(bins).fill(0);
+    const span = Math.max(step, max - min);
+    for (const price of prices) {
+      const idx = Math.min(bins - 1, Math.max(0, Math.floor(((price - min) / span) * bins)));
+      histogram[idx] += 1;
+    }
+    return { min, max, step, histogram };
+  }, [
+    snapshot,
+    debouncedQuery,
+    categorySlug,
+    storeSlug,
+    city,
+    fastDeliveryOnly,
+    seasonalTag,
+    brand,
+    inStockOnly,
+    promoOnly,
+    newOnly,
+    minRating,
+    color,
+    size,
+    storage,
+    ram,
+    productType,
+    attributeFilter,
+  ]);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (storeSlug) count += 1;
+    if (brand) count += 1;
+    if (city) count += 1;
+    if (seasonalTag) count += 1;
+    if (minPrice || maxPrice) count += 1;
+    if (fastDeliveryOnly) count += 1;
+    if (inStockOnly) count += 1;
+    if (promoOnly) count += 1;
+    if (newOnly) count += 1;
+    if (minRating) count += 1;
+    if (productType) count += 1;
+    if (color) count += 1;
+    if (size) count += 1;
+    if (storage) count += 1;
+    if (ram) count += 1;
+    if (attributeFilter) count += 1;
+    return count;
+  }, [
+    storeSlug,
+    brand,
+    city,
+    seasonalTag,
+    minPrice,
+    maxPrice,
+    fastDeliveryOnly,
+    inStockOnly,
+    promoOnly,
+    newOnly,
+    minRating,
+    productType,
+    color,
+    size,
+    storage,
+    ram,
+    attributeFilter,
+  ]);
 
   // Catalog / Search / Favorites full query
   const searchResult = useMemo(
@@ -1395,150 +1495,95 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           </div>
         )}
 
-      {/* Category tabs & Primary Filter Row */}
+      {/* Category tabs */}
       {activeView !== 'favorites' && (
-        <div className="mb-6 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCategorySlug('');
+              setAttributeFilter(null);
+              setPage(1);
+            }}
+            className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+              !categorySlug
+                ? 'bg-[#2563EB] text-white'
+                : 'border border-slate-200 bg-white text-[#0A2540] hover:border-[#2563EB] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+            }`}
+          >
+            Toutes catégories
+          </button>
+          {rootCategories.map((cat) => (
             <button
+              key={cat.id}
               type="button"
               onClick={() => {
-                setCategorySlug('');
+                setCategorySlug(categorySlug === cat.slug ? '' : cat.slug);
                 setAttributeFilter(null);
                 setPage(1);
               }}
-              className={`rounded-2xl px-4 py-2 text-xs font-bold whitespace-nowrap transition-all ${
-                !categorySlug
-                  ? 'bg-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.28)]'
-                  : 'border border-slate-200 bg-white text-[#18181B] hover:border-[#7C3AED] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+              className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                categorySlug === cat.slug
+                  ? 'bg-[#2563EB] text-white'
+                  : 'border border-slate-200 bg-white text-[#0A2540] hover:border-[#2563EB] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
               }`}
             >
-              Toutes catégories
+              {cat.name}
             </button>
-            {rootCategories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => {
-                  setCategorySlug(categorySlug === cat.slug ? '' : cat.slug);
-                  setAttributeFilter(null);
-                  setPage(1);
-                }}
-                className={`rounded-2xl px-4 py-2 text-xs font-bold whitespace-nowrap transition-all ${
-                  categorySlug === cat.slug
-                    ? 'bg-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.28)]'
-                    : 'border border-slate-200 bg-white text-[#18181B] hover:border-[#7C3AED] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                }`}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </div>
+          ))}
+        </div>
+      )}
 
-          <div className="rounded-[22px] border border-slate-200/80 bg-white/95 p-4 text-xs shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 space-y-3 lg:sticky lg:top-20 z-30">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <select
-                  value={storeSlug}
-                  onChange={(e) => {
-                    setStoreSlug(e.target.value);
+      {/* Sidebar + Catalog Layout */}
+      <div className={activeView !== 'favorites' ? 'flex flex-col gap-6 lg:flex-row lg:items-start' : ''}>
+        {activeView !== 'favorites' && (
+          <aside
+            aria-label="Filtres de recherche"
+            className={`${
+              showAdvancedFilters ? 'block' : 'hidden'
+            } w-full shrink-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 lg:sticky lg:top-20 lg:block lg:w-[276px]`}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-[#2563EB] dark:text-blue-400" />
+                <h2 className="font-display text-sm font-bold text-[#0A2540] dark:text-white">
+                  Filtres{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                </h2>
+              </div>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="text-xs font-medium text-[#2563EB] hover:underline dark:text-blue-400"
+                >
+                  Tout effacer
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {/* Dynamic Price Range Slider */}
+              <div className="py-4">
+                <PriceRangeSlider
+                  boundsMin={catalogPriceBounds.min}
+                  boundsMax={catalogPriceBounds.max}
+                  step={catalogPriceBounds.step}
+                  minValue={minPrice}
+                  maxValue={maxPrice}
+                  countMatching={searchResult.total}
+                  histogram={catalogPriceBounds.histogram}
+                  onChange={(nextMin, nextMax) => {
+                    setMinPrice(nextMin);
+                    setMaxPrice(nextMax);
                     setPage(1);
                   }}
-                  aria-label="Boutique"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 font-medium"
-                >
-                  <option value="">Toutes boutiques</option>
-                  {snapshot.stores.map((s) => (
-                    <option key={s.id} value={s.slug}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                />
+              </div>
 
-                <select
-                  value={brand}
-                  onChange={(e) => {
-                    setBrand(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Marque"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 font-medium"
-                >
-                  <option value="">Toutes marques</option>
-                  {searchResult.availableBrands.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={sort}
-                  onChange={(e) =>
-                    setSort(
-                      e.target.value as
-                        | 'relevance'
-                        | 'newest'
-                        | 'price_asc'
-                        | 'price_desc'
-                        | 'best_selling'
-                        | 'top_rated',
-                    )
-                  }
-                  aria-label="Trier"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 font-semibold text-[#0A2540]"
-                >
-                  <option value="relevance">Tri : Pertinence</option>
-                  <option value="price_asc">Prix croissant</option>
-                  <option value="price_desc">Prix décroissant</option>
-                  <option value="newest">Nouveautés</option>
-                  <option value="best_selling">Meilleures ventes</option>
-                  <option value="top_rated">Meilleures notes</option>
-                </select>
-
-                <select
-                  value={city}
-                  onChange={(e) => {
-                    setCity(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Ville"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 font-medium"
-                >
-                  <option value="">Toutes villes</option>
-                  <option value="Antananarivo">Antananarivo</option>
-                  <option value="Fianarantsoa">Fianarantsoa</option>
-                  <option value="En ligne">En ligne</option>
-                </select>
-
-                <select
-                  value={seasonalTag}
-                  onChange={(e) => {
-                    setSeasonalTag(e.target.value as SeasonalTag | '');
-                    setPage(1);
-                  }}
-                  aria-label="Collection saisonnière"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 font-medium"
-                >
-                  <option value="">Toutes saisons</option>
-                  <option value="rentree">Rentrée &amp; Campus</option>
-                  <option value="fetes">Idées Fêtes</option>
-                  <option value="soldes">Soldes</option>
-                  <option value="local">Sélection Locale</option>
-                </select>
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#16A34A]">
-                  <input
-                    type="checkbox"
-                    checked={fastDeliveryOnly}
-                    onChange={(e) => {
-                      setFastDeliveryOnly(e.target.checked);
-                      setPage(1);
-                    }}
-                  />
-                  Expédition rapide (&lt; 6h)
-                </label>
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#0A2540]">
+              {/* Availability & Quick Flags */}
+              <div className="space-y-2.5 py-4 text-xs">
+                <p className="font-semibold text-[#0A2540] dark:text-slate-100">Disponibilité &amp; offres</p>
+                <label className="flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-300">
                   <input
                     type="checkbox"
                     checked={inStockOnly}
@@ -1546,11 +1591,23 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       setInStockOnly(e.target.checked);
                       setPage(1);
                     }}
+                    className="h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
                   />
-                  En stock
+                  <span>En stock uniquement</span>
                 </label>
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#6D28D9]">
+                <label className="flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={fastDeliveryOnly}
+                    onChange={(e) => {
+                      setFastDeliveryOnly(e.target.checked);
+                      setPage(1);
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
+                  />
+                  <span>Expédition rapide (&lt; 6h)</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-300">
                   <input
                     type="checkbox"
                     checked={promoOnly}
@@ -1558,11 +1615,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       setPromoOnly(e.target.checked);
                       setPage(1);
                     }}
+                    className="h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
                   />
-                  Promotions
+                  <span>Promotions en cours</span>
                 </label>
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#2563EB]">
+                <label className="flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-300">
                   <input
                     type="checkbox"
                     checked={newOnly}
@@ -1570,160 +1627,210 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       setNewOnly(e.target.checked);
                       setPage(1);
                     }}
+                    className="h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
                   />
-                  Nouveautés
+                  <span>Nouveautés</span>
                 </label>
               </div>
 
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvancedFilters((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-semibold text-[#2563EB] shadow-xs"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  {showAdvancedFilters ? 'Masquer filtres' : 'Plus de filtres'}
-                </button>
-                <button type="button" onClick={resetAllFilters} className="font-semibold text-[#6D28D9] hover:underline">
-                  Réinitialiser
-                </button>
+              {/* Core Facets */}
+              <div className="space-y-3 py-4 text-xs">
+                <p className="font-semibold text-[#0A2540] dark:text-slate-100">Origine &amp; catalogue</p>
+                <div>
+                  <label htmlFor="filter-store" className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Boutique
+                  </label>
+                  <select
+                    id="filter-store"
+                    value={storeSlug}
+                    onChange={(e) => {
+                      setStoreSlug(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Toutes boutiques</option>
+                    {snapshot.stores.map((s) => (
+                      <option key={s.id} value={s.slug}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="filter-brand" className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Marque
+                  </label>
+                  <select
+                    id="filter-brand"
+                    value={brand}
+                    onChange={(e) => {
+                      setBrand(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Toutes marques</option>
+                    {searchResult.availableBrands.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="filter-city" className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Ville
+                  </label>
+                  <select
+                    id="filter-city"
+                    value={city}
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Toutes villes</option>
+                    <option value="Antananarivo">Antananarivo</option>
+                    <option value="Fianarantsoa">Fianarantsoa</option>
+                    <option value="En ligne">En ligne</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="filter-season" className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Collection saisonnière
+                  </label>
+                  <select
+                    id="filter-season"
+                    value={seasonalTag}
+                    onChange={(e) => {
+                      setSeasonalTag(e.target.value as SeasonalTag | '');
+                      setPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Toutes saisons</option>
+                    <option value="rentree">Rentrée &amp; Campus</option>
+                    <option value="fetes">Idées Fêtes</option>
+                    <option value="soldes">Soldes</option>
+                    <option value="local">Sélection Locale</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="filter-rating" className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Note minimale
+                  </label>
+                  <select
+                    id="filter-rating"
+                    value={minRating}
+                    onChange={(e) => {
+                      setMinRating(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Toutes notes</option>
+                    <option value="4.5">Note ≥ 4.5</option>
+                    <option value="4.8">Note ≥ 4.8</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="filter-type" className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Type de produit
+                  </label>
+                  <select
+                    id="filter-type"
+                    value={productType}
+                    onChange={(e) => {
+                      setProductType(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Tous types</option>
+                    <option value="physical">Physique</option>
+                    <option value="digital">Numérique (Ebook/Doc)</option>
+                    <option value="service">Formation / Abonnement</option>
+                  </select>
+                </div>
               </div>
-            </div>
 
-            {/* Dynamic Price Range Slider */}
-            <PriceRangeSlider
-              boundsMin={catalogPriceBounds.min}
-              boundsMax={catalogPriceBounds.max}
-              step={5000}
-              minValue={minPrice}
-              maxValue={maxPrice}
-              onChange={(nextMin, nextMax) => {
-                setMinPrice(nextMin);
-                setMaxPrice(nextMax);
-                setPage(1);
-              }}
-            />
+              {/* Variants & Technical Attributes */}
+              <div className="space-y-3 pt-4 text-xs">
+                <p className="font-semibold text-[#0A2540] dark:text-slate-100">Caractéristiques</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={color}
+                    onChange={(e) => {
+                      setColor(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Couleur"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Couleur</option>
+                    {searchResult.availableColors.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={size}
+                    onChange={(e) => {
+                      setSize(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Taille ou pointure"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Taille</option>
+                    {searchResult.availableSizes.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={storage}
+                    onChange={(e) => {
+                      setStorage(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Stockage"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Stockage</option>
+                    {searchResult.availableStorages.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={ram}
+                    onChange={(e) => {
+                      setRam(e.target.value);
+                      setPage(1);
+                    }}
+                    aria-label="Mémoire RAM"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">RAM</option>
+                    {searchResult.availableRams.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            {showAdvancedFilters && (
-              <div className="grid grid-cols-2 gap-2.5 border-t border-[#DBEAFE] pt-3 sm:grid-cols-4 lg:grid-cols-8">
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Prix min (Ar)"
-                  value={minPrice}
-                  onChange={(e) => {
-                    setMinPrice(e.target.value);
-                    setPage(1);
-                  }}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Prix max (Ar)"
-                  value={maxPrice}
-                  onChange={(e) => {
-                    setMaxPrice(e.target.value);
-                    setPage(1);
-                  }}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                />
-                <select
-                  value={minRating}
-                  onChange={(e) => {
-                    setMinRating(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Note minimale"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                >
-                  <option value="">Toutes notes</option>
-                  <option value="4.5">Note ≥ 4.5 ★</option>
-                  <option value="4.8">Note ≥ 4.8 ★</option>
-                </select>
-                <select
-                  value={productType}
-                  onChange={(e) => {
-                    setProductType(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Type de produit"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                >
-                  <option value="">Tous types</option>
-                  <option value="physical">Physique</option>
-                  <option value="digital">Numérique (Ebook/Doc)</option>
-                  <option value="service">Formation / Abonnement</option>
-                </select>
-                <select
-                  value={color}
-                  onChange={(e) => {
-                    setColor(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Couleur"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                >
-                  <option value="">Couleur : Toutes</option>
-                  {searchResult.availableColors.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={size}
-                  onChange={(e) => {
-                    setSize(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Taille ou pointure"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                >
-                  <option value="">Taille / Pointure</option>
-                  {searchResult.availableSizes.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={storage}
-                  onChange={(e) => {
-                    setStorage(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Stockage"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                >
-                  <option value="">Stockage : Tous</option>
-                  {searchResult.availableStorages.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={ram}
-                  onChange={(e) => {
-                    setRam(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Mémoire RAM"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5"
-                >
-                  <option value="">Mémoire : Toutes</option>
-                  {searchResult.availableRams.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {effectiveAttributes.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
                 {effectiveAttributes.slice(0, 2).map((attr) => (
                   <select
                     key={attr.key}
@@ -1732,7 +1839,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       setAttributeFilter(e.target.value ? { key: attr.key, value: e.target.value } : null);
                       setPage(1);
                     }}
-                    className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs"
+                    aria-label={attr.label}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="">{attr.label} : Tous</option>
                     {attr.values.map((val) => (
@@ -1743,93 +1851,161 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   </select>
                 ))}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
+          </aside>
+        )}
 
-      {/* Product Grid / List */}
-      {displayedItems.length === 0 ? (
-        <div className="tb-card px-6 py-16 text-center">
-          <Package className="mx-auto h-10 w-10 text-slate-300" />
-          <h2 className="mt-4 font-display text-lg font-bold text-[#0A2540]">
-            {activeView === 'favorites' ? 'Aucun article favori pour le moment' : 'Aucun résultat pour cette recherche'}
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {activeView === 'favorites'
-              ? 'Cliquez sur le cœur d’une fiche produit pour l’enregistrer ici.'
-              : 'Vérifiez l’orthographe ou réinitialisez certains filtres pour explorer tout le catalogue.'}
-          </p>
-          <button
-            type="button"
-            onClick={resetAllFilters}
-            className="tb-active-btn mt-5 rounded-xl px-5 py-2 text-xs font-semibold"
-          >
-            Voir tout le catalogue
-          </button>
-        </div>
-      ) : layoutMode === 'list' ? (
-        <div className="space-y-4">
-          {displayedItems.map((item) => (
-            <ProductListRow
-              key={item.product.id}
-              item={item}
-              categories={snapshot.categories}
-              isFavorite={favoriteProductIds.includes(item.product.id)}
-              isCompared={compareIds.includes(item.product.id)}
-              onToggleFavorite={() => onToggleFavoriteProduct(item.product.id)}
-              onToggleCompare={() => toggleCompare(item.product.id)}
-              onOpenProduct={() => onNavigate(`/produit/${item.product.id}`)}
-              onQuickAdd={() => onAddToCart(item.product, item.variants[0], item.store, 1)}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {displayedItems.map((item) => (
-            <ShopinCatalogCard
-              key={item.product.id}
-              item={item}
-              categories={snapshot.categories}
-              isFavorite={favoriteProductIds.includes(item.product.id)}
-              isCompared={compareIds.includes(item.product.id)}
-              onToggleFavorite={() => onToggleFavoriteProduct(item.product.id)}
-              onToggleCompare={() => toggleCompare(item.product.id)}
-              onOpenProduct={() => onNavigate(`/produit/${item.product.id}`)}
-              onQuickAdd={() => onAddToCart(item.product, item.variants[0], item.store, 1)}
-            />
-          ))}
-        </div>
-      )}
+        <div className="min-w-0 flex-1">
+          {activeView !== 'favorites' && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedFilters((v) => !v)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0A2540] hover:border-[#2563EB] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 lg:hidden"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#2563EB]" />
+                  {showAdvancedFilters ? 'Masquer filtres' : `Filtres & budget${activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}`}
+                </button>
+                <span className="font-medium tabular-nums text-slate-600 dark:text-slate-300">
+                  {searchResult.total} résultat{searchResult.total > 1 ? 's' : ''}
+                </span>
+                {(minPrice || maxPrice) && (
+                  <span className="inline-flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      Budget : {minPrice ? formatAriary(Number(minPrice)) : formatAriary(catalogPriceBounds.min)} –{' '}
+                      {maxPrice ? formatAriary(Number(maxPrice)) : formatAriary(catalogPriceBounds.max)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMinPrice('');
+                        setMaxPrice('');
+                        setPage(1);
+                      }}
+                      className="font-medium text-[#2563EB] hover:underline dark:text-blue-400"
+                    >
+                      Effacer
+                    </button>
+                  </span>
+                )}
+              </div>
 
-      {/* Pagination */}
-      {activeView !== 'favorites' && searchResult.totalPages > 1 && (
-        <div className="mt-8 flex items-center justify-between border-t border-slate-200 pt-6 dark:border-slate-800">
-          <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            Page {searchResult.page} sur {searchResult.totalPages} ({searchResult.total} résultats)
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={searchResult.page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-[#18181B] hover:border-[#7C3AED] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              <select
+                value={sort}
+                onChange={(e) =>
+                  setSort(
+                    e.target.value as
+                      | 'relevance'
+                      | 'newest'
+                      | 'price_asc'
+                      | 'price_desc'
+                      | 'best_selling'
+                      | 'top_rated',
+                  )
+                }
+                aria-label="Trier"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0A2540] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <option value="relevance">Tri : Pertinence</option>
+                <option value="price_asc">Prix croissant</option>
+                <option value="price_desc">Prix décroissant</option>
+                <option value="newest">Nouveautés</option>
+                <option value="best_selling">Meilleures ventes</option>
+                <option value="top_rated">Meilleures notes</option>
+              </select>
+            </div>
+          )}
+
+          {/* Product Grid / List */}
+          {displayedItems.length === 0 ? (
+            <div className="tb-card px-6 py-16 text-center">
+              <Package className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+              <h2 className="mt-4 font-display text-lg font-bold text-[#0A2540] dark:text-white">
+                {activeView === 'favorites' ? 'Aucun article favori pour le moment' : 'Aucun résultat pour cette recherche'}
+              </h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                {activeView === 'favorites'
+                  ? 'Cliquez sur le cœur d’une fiche produit pour l’enregistrer ici.'
+                  : 'Élargissez la plage de prix ou réinitialisez certains filtres pour explorer tout le catalogue.'}
+              </p>
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="tb-active-btn mt-5 rounded-xl px-5 py-2 text-xs font-semibold"
+              >
+                Voir tout le catalogue
+              </button>
+            </div>
+          ) : layoutMode === 'list' ? (
+            <div className="space-y-4">
+              {displayedItems.map((item) => (
+                <ProductListRow
+                  key={item.product.id}
+                  item={item}
+                  categories={snapshot.categories}
+                  isFavorite={favoriteProductIds.includes(item.product.id)}
+                  isCompared={compareIds.includes(item.product.id)}
+                  onToggleFavorite={() => onToggleFavoriteProduct(item.product.id)}
+                  onToggleCompare={() => toggleCompare(item.product.id)}
+                  onOpenProduct={() => onNavigate(`/produit/${item.product.id}`)}
+                  onQuickAdd={() => onAddToCart(item.product, item.variants[0], item.store, 1)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`grid grid-cols-1 gap-5 sm:grid-cols-2 ${
+                activeView !== 'favorites' ? 'xl:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-4'
+              }`}
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Précédent
-            </button>
-            <button
-              type="button"
-              disabled={searchResult.page >= searchResult.totalPages}
-              onClick={() => setPage((p) => Math.min(searchResult.totalPages, p + 1))}
-              className="inline-flex items-center gap-1 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-[#18181B] hover:border-[#7C3AED] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            >
-              Suivant
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              {displayedItems.map((item) => (
+                <ShopinCatalogCard
+                  key={item.product.id}
+                  item={item}
+                  categories={snapshot.categories}
+                  isFavorite={favoriteProductIds.includes(item.product.id)}
+                  isCompared={compareIds.includes(item.product.id)}
+                  onToggleFavorite={() => onToggleFavoriteProduct(item.product.id)}
+                  onToggleCompare={() => toggleCompare(item.product.id)}
+                  onOpenProduct={() => onNavigate(`/produit/${item.product.id}`)}
+                  onQuickAdd={() => onAddToCart(item.product, item.variants[0], item.store, 1)}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {activeView !== 'favorites' && searchResult.totalPages > 1 && (
+            <div className="mt-8 flex items-center justify-between border-t border-slate-200 pt-6 dark:border-slate-800">
+              <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                Page {searchResult.page} sur {searchResult.totalPages} ({searchResult.total} résultats)
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={searchResult.page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0A2540] hover:border-[#2563EB] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Précédent
+                </button>
+                <button
+                  type="button"
+                  disabled={searchResult.page >= searchResult.totalPages}
+                  onClick={() => setPage((p) => Math.min(searchResult.totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0A2540] hover:border-[#2563EB] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  Suivant
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
       </div>
     </div>
   );
