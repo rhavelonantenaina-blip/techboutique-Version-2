@@ -732,6 +732,31 @@ public class FeatureActivity extends AppCompatActivity {
     private void showAuth(boolean register, String returnMode) {
         content.removeAllViews();
         addTitle(register ? "Créer un compte" : "Connexion");
+        if ("cart".equals(returnMode)) {
+            LinearLayout banner = new LinearLayout(this);
+            banner.setOrientation(LinearLayout.HORIZONTAL);
+            banner.setGravity(Gravity.CENTER_VERTICAL);
+            banner.setPadding(dp(14), dp(12), dp(14), dp(12));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(ContextCompat.getColor(this, R.color.softBlue));
+            bg.setCornerRadius(dp(12));
+            banner.setBackground(bg);
+            TextView icon = text("🔒", 18, R.color.blue, true);
+            icon.setPadding(0, 0, dp(10), 0);
+            banner.addView(icon);
+            TextView msg = text("Un compte est requis pour passer commande et suivre votre livraison. Votre panier est conservé.", 13, R.color.textPrimary, false);
+            banner.addView(msg);
+            content.addView(banner);
+
+            LinearLayout benefits = new LinearLayout(this);
+            benefits.setOrientation(LinearLayout.VERTICAL);
+            benefits.setPadding(dp(14), dp(10), dp(14), dp(10));
+            for (String benefit : new String[]{"Suivi de commande en temps réel", "Historique & factures", "Points de fidélité"}) {
+                TextView b = text("✓  " + benefit, 12, R.color.textSecondary, false);
+                benefits.addView(b);
+            }
+            content.addView(benefits);
+        }
         EditText name = input("Nom", "");
         EditText identifier = input("E-mail ou téléphone", "");
         EditText password = input("Mot de passe", "");

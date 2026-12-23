@@ -36,7 +36,7 @@ function InputField({
   onTogglePassword?: () => void;
 }) {
   return (
-    <div className="relative flex items-center w-full h-[44px] bg-[#F4F6F9] rounded-[6px] transition-all duration-200 focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1D63FF]/25">
+    <div className="relative flex items-center w-full h-[46px] bg-[#F4F6F9] rounded-[10px] border border-transparent transition-all duration-200 focus-within:bg-white focus-within:border-[#2563EB]/30 focus-within:ring-2 focus-within:ring-[#2563EB]/15 focus-within:shadow-sm">
       {prefix && (
         <span className="pl-3.5 pr-2 text-[13px] font-medium text-slate-500 select-none border-r border-slate-200/80">
           {prefix}
@@ -76,10 +76,18 @@ function PrimaryButton({ children, disabled, loading }: { children: React.ReactN
     <button
       type="submit"
       disabled={disabled || loading}
-      className="w-full h-[44px] rounded-[6px] text-white text-[14px] font-semibold tracking-wide shadow-lg shadow-blue-600/25 hover:brightness-105 active:scale-[0.99] transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed"
-      style={{ background: 'linear-gradient(90deg, #2563EB 0%, #1D4ED8 100%)' }}
+      className="w-full h-[46px] rounded-[10px] text-white text-[14px] font-semibold tracking-wide shadow-lg shadow-blue-600/30 hover:shadow-xl hover:shadow-blue-600/40 hover:brightness-110 active:scale-[0.98] transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
+      style={{ background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)' }}
     >
-      {children}
+      {loading ? (
+        <span className="flex items-center justify-center gap-2">
+          <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+          {children}
+        </span>
+      ) : children}
     </button>
   );
 }

@@ -616,18 +616,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-[#061A2C]/50 backdrop-blur-[2px]">
       <div className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#061A2C] px-6 py-4 text-white">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-gradient-to-r from-[#061A2C] to-[#0A2540] px-6 py-4 text-white shadow-sm">
           <div className="flex items-center gap-2.5">
-            <ShoppingBag className="h-5 w-5 text-[#FACC15]" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 backdrop-blur-sm">
+              <ShoppingBag className="h-5 w-5 text-[#FACC15]" />
+            </div>
             <h2 className="font-display text-lg font-bold text-white">
-              {paidOrder ? 'Reçu & Facture' : createdOrder ? 'Paiement sécurisé' : 'Panier multi-boutiques'}
+              {paidOrder ? 'Reçu & Facture' : createdOrder ? 'Paiement sécurisé' : 'Mon Panier'}
             </h2>
           </div>
           <button
             type="button"
             onClick={resetDrawer}
             aria-label="Fermer le panier"
-            className="rounded-[12px] p-2 text-slate-300 transition-colors hover:bg-[#0A2540] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-300 transition-all duration-200 hover:bg-white/10 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -747,7 +749,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => setInvoiceModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow-md transition-all duration-200"
                     >
                       <Printer className="h-3.5 w-3.5" />
                       Imprimer la facture
@@ -827,7 +829,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <button
                 type="button"
                 onClick={resetDrawer}
-                className="tb-active-btn w-full rounded-[14px] px-4 py-3 text-sm font-semibold"
+                className="w-full rounded-[14px] bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:shadow-xl hover:shadow-blue-600/35 hover:brightness-110 active:scale-[0.98]"
               >
                 Continuer mes achats
               </button>
@@ -1069,7 +1071,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 type="button"
                 disabled={submitting || !isOnline}
                 onClick={handleConfirmPayment}
-                className="w-full rounded-[14px] bg-[#16A34A] px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(22,163,74,0.28)] transition-all duration-180 hover:bg-[#15803D] disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full rounded-[14px] bg-gradient-to-r from-[#16A34A] to-[#15803D] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-green-600/25 transition-all duration-200 hover:shadow-xl hover:shadow-green-600/35 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
               >
                 {!isOnline
                   ? 'Paiement impossible (hors-ligne)'
@@ -1090,13 +1092,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="rounded-[16px] bg-[#EFF6FF] p-4">
-                <ShoppingBag className="h-10 w-10 text-[#2563EB]" />
+              <div className="rounded-2xl bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE] p-5 shadow-sm">
+                <ShoppingBag className="h-12 w-12 text-[#2563EB]" />
               </div>
-              <p className="mt-4 font-display text-base font-bold text-[#0A2540]">Votre panier est vide</p>
-              <p className="mt-1 max-w-xs text-sm text-slate-500">
-                Ajoutez des articles depuis nos six boutiques spécialisées pour passer une commande unifiée.
+              <p className="mt-5 font-display text-lg font-bold text-[#0A2540]">Votre panier est vide</p>
+              <p className="mt-2 max-w-xs text-sm text-slate-500 leading-relaxed">
+                Ajoutez des articles depuis nos boutiques spécialisées pour passer une commande unifiée.
               </p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#2563EB] px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 hover:bg-[#1D4ED8] hover:shadow-xl transition-all duration-200"
+              >
+                Découvrir les produits
+              </button>
             </div>
           ) : (
             <div className="space-y-6">
@@ -1124,7 +1133,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
               {groupedByStore.map((group) => (
                 <div key={group.store.id} className="space-y-3 border-b border-[#E2E8F0] pb-5 last:border-b-0">
-                  <div className="flex items-center justify-between rounded-[12px] bg-[#EFF6FF] px-3 py-2 text-xs font-semibold">
+                  <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-[#EFF6FF] to-[#DBEAFE] px-3.5 py-2.5 text-xs font-semibold shadow-sm">
                     <div>
                       <span className="flex items-center gap-1.5 text-[#0A2540]">
                         <StoreIcon className="h-3.5 w-3.5 text-[#6D28D9]" />
@@ -1244,9 +1253,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   data-testid="cart-auth-gate"
                   className="space-y-4 border-t border-[#E2E8F0] pt-5 dark:border-slate-800"
                 >
-                  <div className="rounded-[16px] border border-[#BFDBFE] bg-[#EFF6FF] p-4 dark:border-blue-900/60 dark:bg-blue-950/40">
+                  <div className="rounded-[16px] border border-[#BFDBFE] bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE] p-5 dark:border-blue-900/60 dark:from-blue-950/40 dark:to-blue-900/20">
                     <div className="flex items-start gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-lg shadow-blue-600/25">
                         <Lock className="h-5 w-5" />
                       </span>
                       <div>
@@ -1261,6 +1270,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           , suivre la livraison et accéder à vos factures. Votre panier est conservé.
                         </p>
                       </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {['Suivi de commande en temps réel', 'Historique & factures', 'Points de fidélité'].map((benefit) => (
+                        <span key={benefit} className="inline-flex items-center gap-1 rounded-full bg-white/70 px-2.5 py-1 text-[10px] font-semibold text-[#1D4ED8] dark:bg-blue-900/40 dark:text-blue-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          {benefit}
+                        </span>
+                      ))}
                     </div>
                   </div>
 
